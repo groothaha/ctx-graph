@@ -109,6 +109,8 @@ fn run(argv: Vec<String>) -> Res<i32> {
     let cmd = cmd.as_str();
     let args: &[String] = args;
     match cmd {
+        // terminal holders: before anything opens the database (the holder forks first)
+        "pty" => return Ok(crate::pty::cli(args)),
         "hook" => {
             if let Err(e) = handle_hook() {
                 log(&format!("hook error: {e:?}")); // a hook never blocks the conversation
@@ -371,6 +373,26 @@ fn cmd_scan(con: &Connection, args: &[String]) -> Res<i32> {
     Ok(0)
 }
 
+/// What `launch-env` prints: env and args for Claude Code with this model profile, and with a session
+/// its sandbox key ("scope") and, in strict mode on macOS, the sandbox-exec wrapper ("wrap").
+/// Err(Error::Runtime(msg)) when the model can't start (no key and the like).
+pub fn launch_spec(con: &Connection, model: Option<&str>, sid: Option<&str>) -> Res<serde_json::Map<String, Value>> {
+    let mut out = launch_env(con, model)?;
+    if let Some(sid) = sid {
+        let scope = sandbox_scope(con, sid)?;
+        out.insert("scope".into(), json!(sandbox_key(&scope)));
+        if let Some(scope) = scope.filter(|_| cfg!(target_os = "macos")) {
+            // strict mode: wrap Claude in sandbox-exec so shell commands are limited too
+            let d = paths::app_dir().join("sandbox");
+            std::fs::create_dir_all(&d)?;
+            let prof = d.join(format!("{sid}.sb"));
+            std::fs::write(&prof, sandbox_profile(&scope))?;
+            out.insert("wrap".into(), json!(["/usr/bin/sandbox-exec", "-f", util::path_str(&prof)]));
+        }
+    }
+    Ok(out)
+}
+
 fn cmd_launch_env(con: &Connection, args: &[String]) -> Res<i32> {
     let pos: Vec<&String> = args
         .iter()
@@ -378,24 +400,8 @@ fn cmd_launch_env(con: &Connection, args: &[String]) -> Res<i32> {
         .filter(|(i, x)| *x != "--session" && (*i == 0 || args[i - 1] != "--session"))
         .map(|(_, x)| x)
         .collect();
-    let r = (|| -> Res<serde_json::Map<String, Value>> {
-        let mut out = launch_env(con, pos.first().map(|s| s.as_str()))?;
-        if args.iter().any(|a| a == "--session") {
-            let sid = need(args, "--session")?.unwrap_or_default().to_string();
-            let scope = sandbox_scope(con, &sid)?;
-            out.insert("scope".into(), json!(sandbox_key(&scope)));
-            if let Some(scope) = scope.filter(|_| cfg!(target_os = "macos")) {
-                // strict mode: wrap Claude in sandbox-exec so shell commands are limited too
-                let d = paths::app_dir().join("sandbox");
-                std::fs::create_dir_all(&d)?;
-                let prof = d.join(format!("{sid}.sb"));
-                std::fs::write(&prof, sandbox_profile(&scope))?;
-                out.insert("wrap".into(), json!(["/usr/bin/sandbox-exec", "-f", util::path_str(&prof)]));
-            }
-        }
-        Ok(out)
-    })();
-    match r {
+    let sid = if args.iter().any(|a| a == "--session") { Some(need(args, "--session")?.unwrap_or_default().to_string()) } else { None };
+    match launch_spec(con, pos.first().map(|s| s.as_str()), sid.as_deref()) {
         Ok(out) => {
             println!("{}", dumps(&Value::Object(out)));
             Ok(0)

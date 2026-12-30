@@ -16,6 +16,7 @@ pub mod install;
 pub mod models;
 pub mod paths;
 pub mod procs;
+pub mod pty;
 pub mod pyjson;
 pub mod scan;
 pub mod scope;

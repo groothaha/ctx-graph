@@ -23,7 +23,8 @@ fn extra_dirs() -> Vec<PathBuf> {
     v
 }
 
-fn extended_path(base: Option<OsString>) -> OsString {
+/// PATH plus the folders Claude Code and Homebrew install to (an app started from the Dock has a short PATH)
+pub fn extended_path(base: Option<OsString>) -> OsString {
     let mut dirs: Vec<PathBuf> = base.map(|b| std::env::split_paths(&b).collect()).unwrap_or_default();
     dirs.extend(extra_dirs());
     std::env::join_paths(dirs).unwrap_or_default()

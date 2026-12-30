@@ -12,6 +12,7 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock", "s
 crc32fast = "1.5.6"
 memchr = "2.8.4"
 minreq = { version = "3.0.0", features = ["https-rustls"] }
+portable-pty = "0.9"
 regex = "1.13.2"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
@@ -19,6 +20,10 @@ sysinfo = { version = "0.40.5", default-features = false, features = ["system"] 
 
 [target."cfg(unix)".dependencies]
 libc = "0.2.192"
+
+[target."cfg(windows)".dependencies]
+# named pipes for the terminal holders
+interprocess = "2.4"
 
 [profile.release]
 opt-level = 3
