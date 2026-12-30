@@ -205,6 +205,51 @@ jobs:
           assert out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit", out
           assert "Backend API" in ctx and "httpOnly" in ctx, "the linked conversation's summary did not come back"
           PY
+      - name: Edit the graph with the pointer and menus
+        # real pointer events: drag a card, drag its ⊕ onto another, drop a list row on the graph, drag an arrow's
+        # tail to another card; native menus run through the same items (move to a new workspace + its name dialog,
+        # add the other direction, add a conversation where the canvas was right-clicked)
+        timeout-minutes: 5
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          APP="$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app$EXT"
+          CLI="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/ctxgraph$EXT"
+          D="$RUNNER_TEMP/edit"
+          CTXGRAPH_BIN="$CLI" python tools/demo_graph.py "$D" --lang ko
+          export HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" CTXGRAPH_LANG=ko
+          RUN=()
+          if [ "$RUNNER_OS" = Linux ]; then RUN=(xvfb-run -a); export WEBKIT_DISABLE_DMABUF_RENDERER=1; fi
+          I=d0a1b2c3-0000-4000-8000-00000000000
+          A="wait:5000;;drag:card|${I}1|200|-60;;drag:link|${I}4|${I}1;;drag:row|${I}5|330|300;;menu:node:${I}2|move|new;;dialog:Lab"
+          A="$A;;space:0;;drag:end|${I}3|${I}4|tail|${I}5;;menu:edge:${I}1>${I}3|reverse;;menu:canvas:1000,700|add|${I}6;;wait:500;;dump"
+          CTXGRAPH_WINDOW_SIZE=1400x860 CTXGRAPH_TEST_DUMP="$D/edit.json" CTXGRAPH_TEST_ACTIONS="$A" "${RUN[@]}" "$APP"
+          python - "$D" <<'PY'
+          import json, os, sqlite3, sys
+          D = sys.argv[1]
+          d = json.load(open(os.path.join(D, "edit.json"), encoding="utf-8"))
+          print(json.dumps({k: v for k, v in d["graph"].items() if k != "inspector"}, ensure_ascii=False))
+          assert d["errors"] == [], d["errors"]
+          con = sqlite3.connect(os.path.join(D, "data", "graph.sqlite"))
+          name = dict(con.execute("SELECT id, name FROM spaces"))
+          at = {(s[-4:], name[sp]): (x, y) for s, sp, x, y in con.execute("SELECT session_id, space, x, y FROM placements")}
+          links = {(a[-4:], b[-4:]) for a, b in con.execute("SELECT src, dst FROM links")}
+          assert at[("0001", "기본")] == (530, 130), at          # dragged by (200, −60)
+          assert ("0004", "0001") in links, links                # ⊕ of 0004 dropped on 0001
+          assert at[("0005", "기본")] == (330, 300), at          # list row dropped on the graph
+          assert at.get(("0002", "Lab")) == (330, 420) and ("0002", "기본") not in at, at   # moved to the new workspace
+          assert ("0005", "0004") in links and ("0003", "0004") not in links, links        # tail dragged from 0003 to 0005
+          assert ("0003", "0001") in links, links                # the other direction, from the arrow's menu
+          assert at[("0006", "기본")] == (1000, 700), at         # added where the canvas was right-clicked
+          print("ok")
+          PY
+      - name: Same edits as the Mac app give the same rows
+        # the Mac app (a test build) and this app run one sequence of edits on two copies of the demo graph
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        run: |
+          OUT="$RUNNER_TEMP/CtxGraph.app" ./build.sh
+          python tools/edit_parity.py --mac "$RUNNER_TEMP/CtxGraph.app" \
+            --app "$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app" --work "$RUNNER_TEMP/parity"
 
   app:
     # 기본 Xcode(macos-15) 와 가장 새 Xcode(macos-26) 둘 다로 빌드 — 새 SDK·Swift 에서 깨지는 걸 먼저 알게

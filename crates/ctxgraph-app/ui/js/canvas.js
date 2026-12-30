@@ -1,4 +1,5 @@
-// GraphCanvas (read-only): blueprint grid, links with pins and tags, cards, ghosts, agent stacks, pan & zoom.
+// GraphCanvas: blueprint grid, links with pins and tags, cards, ghosts, agent stacks, pan & zoom, and editing —
+// drag cards, drag a card's ⊕ onto another to link, drag the selected arrow's ends to rewire, right-click menus.
 import { t } from "./i18n.js";
 import { ago, esc, shortPath, now, duration as durationText } from "./fmt.js";
 import { icon } from "./icons.js";
@@ -8,13 +9,21 @@ import {
   S, title, session, flow, traceStyle, badgeWidth, sources, targets, isBusy, scope, placeTitle, usualCwd,
   worldRect, agentState, kindLabel, showAgents, agentsWebFetch,
 } from "./store.js";
+import { popup } from "./menu.js";
+import { moveCard, link as linkCards, rewire, nodeIDAt, clamp, nodeMenu, edgeMenu, ghostMenu, canvasMenu } from "./edits.js";
 
 const MIN_ZOOM = 0.2, MAX_ZOOM = 2.5;
+const isMac = navigator.platform.startsWith("Mac");
 const AG = { width: 236, badge: 20, row: 22, gap: 4, maxRows: 10, indent: 12 };
 const chipX = d => 18 + Math.min(d, 3) * AG.indent;
 
 export const vp = { zoom: 1, pan: { x: 0, y: 0 }, size: { w: 0, h: 0 }, needsFit: true, saved: new Map() };
 let el = {}, routes = new Map(), onChange = () => {};
+let drag = null;          // the pointer gesture in progress: pan, card, link (from ⊕) or rewire (an arrow's end)
+let drop = null;          // a conversation dragged from the list: {point, title, count}
+let menuAt = null;        // world point of the last right-click on empty canvas
+/** while a card is dragged the 2 s refresh must not move it back */
+export const dragging = () => !!drag?.moved;
 
 export function mountCanvas(root, changed) {
   onChange = changed;
@@ -28,6 +37,9 @@ export function mountCanvas(root, changed) {
       <svg class="layer" id="pins"></svg>
       <div id="tags"></div>
       <div id="agents"></div>
+      <div id="drop-card" hidden></div>
+      <svg class="layer" id="preview"></svg>
+      <div id="handles"></div>
     </div>
     <div id="empty" hidden></div>
     <div id="notices" aria-live="polite"></div>
@@ -44,6 +56,7 @@ export function mountCanvas(root, changed) {
     ghostLinks: root.querySelector("#ghost-links"), ghosts: root.querySelector("#ghosts"),
     links: root.querySelector("#links"), cards: root.querySelector("#cards"), pins: root.querySelector("#pins"),
     tags: root.querySelector("#tags"), agents: root.querySelector("#agents"), empty: root.querySelector("#empty"),
+    preview: root.querySelector("#preview"), handles: root.querySelector("#handles"), dropCard: root.querySelector("#drop-card"),
     notices: root.querySelector("#notices"), zoomLabel: root.querySelector("#zoom .z"),
   };
   root.querySelector("#zoom").addEventListener("click", e => {
@@ -157,30 +170,104 @@ function drawGrid() {
 let gridColors = null;
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { gridColors = null; drawGrid(); });
 
-// ── pointer: drag pans, click selects, wheel/pinch zooms ──
+// ── pointer: drag pans (or moves a card, links, rewires), click selects, wheel/pinch zooms ──
+const worldAt = (e, root = el.root) => { const r = root.getBoundingClientRect(); return toWorld({ x: e.clientX - r.left, y: e.clientY - r.top }); };
+const center = id => { const n = S.hereIndex.get(id); return n ? { x: n.x, y: n.y } : null; };
+
 function bindPointer(root) {
-  let down = null;
   root.addEventListener("pointerdown", e => {
-    if (e.button !== 0 || e.target.closest("#zoom, #inspector, #notices, .onboarding")) return;
-    down = { x: e.clientX, y: e.clientY, pan: { ...vp.pan }, moved: false, id: e.pointerId };
+    if (e.button !== 0 || e.ctrlKey && isMac || e.target.closest("#zoom, #inspector, #notices, .onboarding")) return;
+    const base = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
+    const end = e.target.closest("[data-end]"), lh = e.target.closest("[data-link]"), card = e.target.closest("[data-node]");
+    const l = end && S.links.find(x => x.id === end.dataset.lid);
+    if (l) drag = { ...base, kind: "rewire", link: l, end: end.dataset.end, min: 2 };
+    else if (lh && S.hereIndex.has(lh.dataset.link)) drag = { ...base, kind: "link", from: lh.dataset.link, min: 1 };
+    else if (card && S.hereIndex.has(card.dataset.node)) {
+      const n = S.hereIndex.get(card.dataset.node);
+      drag = { ...base, kind: "card", nid: n.id, origin: { x: n.x, y: n.y }, min: 3 };
+    } else drag = { ...base, kind: "pan", pan: { ...vp.pan }, min: 3 };
     try { root.setPointerCapture(e.pointerId); } catch { /* synthetic events have no active pointer */ }
   });
   root.addEventListener("pointermove", e => {
-    if (!down || e.pointerId !== down.id) return;
-    const dx = e.clientX - down.x, dy = e.clientY - down.y;
-    if (!down.moved && Math.hypot(dx, dy) < 3) return;
-    if (!down.moved) { down.moved = true; root.classList.add("panning"); vp.needsFit = false; }
-    vp.pan = clamped({ x: down.pan.x + dx, y: down.pan.y + dy }, vp.zoom);
-    applyView();
+    const d = drag;
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < d.min) return;
+    const first = !d.moved;
+    d.moved = true;
+    if (d.kind === "pan") {
+      if (first) { root.classList.add("panning"); vp.needsFit = false; }
+      vp.pan = clamped({ x: d.pan.x + dx, y: d.pan.y + dy }, vp.zoom);
+      applyView();
+    } else if (d.kind === "card") {
+      const n = S.hereIndex.get(d.nid);
+      if (!n) return;
+      if (first) {
+        root.classList.add("dragging");
+        if (!isSel("node", d.nid)) { S.selection = { kind: "node", id: d.nid }; onChange("select"); }
+      }
+      // only this window moves the card while dragging; it is saved once, on release
+      d.live = clamp({ x: d.origin.x + dx / vp.zoom, y: d.origin.y + dy / vp.zoom });
+      n.x = d.live.x; n.y = d.live.y;
+      redrawSoon();
+    } else {
+      if (first) { root.classList.add("linking"); if (d.kind === "rewire") render(); }
+      d.point = worldAt(e);
+      const fixed = d.kind === "link" ? d.from : d.end === "tail" ? d.link.dst : d.link.src;
+      const target = nodeIDAt(d.point, fixed);
+      if (d.kind === "link" && target !== d.target) {
+        el.cards.querySelector(".card.targeted")?.classList.remove("targeted");
+        if (target) el.cards.querySelector(`[data-node="${CSS.escape(target)}"]`)?.classList.add("targeted");
+      }
+      d.target = target;
+      drawPreview();
+    }
   });
   const up = e => {
-    if (!down || e.pointerId !== down.id) return;
-    const d = down;
-    down = null;
-    root.classList.remove("panning");
-    if (d.moved || e.type === "pointercancel") return;
-    click(document.elementFromPoint(e.clientX, e.clientY), e);
+    const d = drag;
+    if (!d || e.pointerId !== d.id) return;
+    drag = null;
+    root.classList.remove("panning", "dragging", "linking");
+    el.preview.innerHTML = "";
+    if (e.type === "pointercancel") {
+      if (d.kind === "card" && d.moved) { const n = S.hereIndex.get(d.nid); if (n) { n.x = d.origin.x; n.y = d.origin.y; } }
+      if (d.moved && d.kind !== "pan") render();
+      return;
+    }
+    if (!d.moved) return click(document.elementFromPoint(e.clientX, e.clientY), e);
+    if (d.kind === "card") { if (d.live) moveCard(d.nid, d.live); return; }
+    if (d.kind === "pan") return;
+    const p = worldAt(e);
+    if (d.kind === "link") {
+      const target = nodeIDAt(p, d.from);
+      render();
+      if (target) linkCards(d.from, target);
+    } else {
+      const l = d.link, target = nodeIDAt(p, d.end === "tail" ? l.dst : l.src);
+      render();
+      if (target) rewire(l, d.end === "tail" ? target : l.src, d.end === "head" ? target : l.dst);
+    }
   };
+  root.addEventListener("contextmenu", e => {
+    // text keeps the system menu (copy); everything else on the graph gets ours
+    if (e.target.closest("#inspector, input, textarea")) return;
+    e.preventDefault();
+    if (drag || e.target.closest("#zoom, #notices, .onboarding, [data-agent], [data-agents], [data-more]")) return;
+    const fromKeys = !e.clientX && !e.clientY;
+    const r = e.target.getBoundingClientRect?.(), at = fromKeys && r ? { x: r.left + 12, y: r.bottom - 4 } : null;
+    const hit = e.target.closest("[data-node], [data-ghost], [data-edge]");
+    let items = null;
+    if (hit?.dataset.node) items = nodeMenu(hit.dataset.node);
+    else if (hit?.dataset.ghost) { const g = S.ghosts.find(x => x.id === hit.dataset.ghost); if (g) items = ghostMenu(g); }
+    else {
+      const p = fromKeys ? toWorld({ x: vp.size.w / 2, y: vp.size.h / 2 }) : worldAt(e);
+      const lid = hit?.dataset.edge ?? nearestEdge(p, true);
+      const l = lid && S.visibleLinks.find(x => x.id === lid);
+      if (l) items = edgeMenu(l);
+      else if (!hit) { menuAt = p; items = canvasMenu(p); }
+    }
+    if (items) popup(items, at);
+  });
   // focus (Tab) must not scroll the clipped pane: undo the scroll and pan to the card instead
   root.addEventListener("scroll", () => { root.scrollTop = 0; root.scrollLeft = 0; });
   root.addEventListener("focusin", e => {
@@ -232,11 +319,7 @@ function click(target, e) {
   }
   lastClick = { id: nid ?? null, at };
   if (!hit) {
-    // links are thin: take the nearest one within 6pt (EdgePeek does the same on the Mac)
-    const r = el.root.getBoundingClientRect();
-    const p = toWorld({ x: e.clientX - r.left, y: e.clientY - r.top });
-    let best = null, bd = 6 / Math.min(vp.zoom, 1);
-    for (const [id, route] of routes) { const d = route.distance(p); if (d < bd) { bd = d; best = id; } }
+    const best = nearestEdge(worldAt(e));
     S.selection = best ? { kind: "edge", id: best } : null;
     return onChange("select");
   }
@@ -253,6 +336,78 @@ function click(target, e) {
   onChange("select");
 }
 
+/** links are thin: the nearest one within 6pt (EdgePeek does the same on the Mac) */
+function nearestEdge(p, hereOnly = false) {
+  let best = null, bd = 6 / Math.min(vp.zoom, 1);
+  for (const [id, route] of routes) {
+    if (hereOnly && !S.visibleLinks.some(l => l.id === id)) continue;
+    const d = route.distance(p);
+    if (d < bd) { bd = d; best = id; }
+  }
+  return best;
+}
+
+let soon = 0;
+function redrawSoon() {
+  if (soon) return;
+  soon = requestAnimationFrame(() => { soon = 0; render(); fitTexts(); });
+}
+
+/** where the line from `from`'s centre to `to`'s centre crosses to's card edge (Arrow.edgePoint) */
+function edgePoint(from, to, gap = 0) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const hw = NODE.w / 2 + gap, hh = NODE.h / 2 + gap;
+  const k = Math.min(Math.abs(dx) > 0.001 ? hw / Math.abs(dx) : Infinity, Math.abs(dy) > 0.001 ? hh / Math.abs(dy) : Infinity);
+  if (!Number.isFinite(k) || k >= 1) return to;
+  return { x: to.x - dx * k, y: to.y - dy * k };
+}
+
+/** the dashed arrow while linking or rewiring (PreviewArrow: the receiving end is an empty pin) */
+function drawPreview() {
+  const d = drag;
+  if (!d?.point) return;
+  let a, b, snapA, snapB;
+  const tc = d.target ? center(d.target) : null;
+  if (d.kind === "link") {
+    a = center(d.from); b = tc ?? d.point; snapA = true; snapB = !!tc;
+  } else {
+    const moving = tc ?? d.point;
+    a = d.end === "tail" ? moving : center(d.link.src);
+    b = d.end === "head" ? moving : center(d.link.dst);
+    snapA = d.end === "head" || !!tc; snapB = d.end === "tail" || !!tc;
+    const h = el.handles.querySelector(`[data-end="${d.end}"]`);
+    if (h) { h.style.left = `${d.point.x}px`; h.style.top = `${d.point.y}px`; }
+  }
+  if (!a || !b) return;
+  const start = snapA ? edgePoint(b, a, 2) : a, tip = snapB ? edgePoint(a, b, 0) : b;
+  el.preview.innerHTML = `<path d="M${start.x} ${start.y}L${tip.x} ${tip.y}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 4"/>` +
+    pin(tip, false, "var(--accent)");
+}
+
+/** a conversation dragged from the list: over the graph, a card shows where it lands. Returns that world point. */
+export function dropAt(cx, cy, label, count) {
+  const r = el.root.getBoundingClientRect();
+  const over = cx >= r.left && cx < r.right && cy >= r.top && cy < r.bottom && !document.elementFromPoint(cx, cy)?.closest("#inspector");
+  const p = over ? toWorld({ x: cx - r.left, y: cy - r.top }) : null;
+  drop = p ? { point: p, label, count } : null;
+  const c = el.dropCard;
+  c.hidden = !p;
+  if (p) {
+    const f = frameAt(p);
+    c.style.left = `${f.x}px`; c.style.top = `${f.y}px`;
+    c.innerHTML = `<div class="t">${esc(label)}</div><div class="s">${esc(count > 1 ? t("대화 %lld개 — 놓으면 추가", count) : t("놓으면 여기에 추가"))}</div>`;
+  }
+  if (!el.empty.hidden) setHTML(el.empty, onboardingHTML(!!p));
+  return p;
+}
+export function dropEnd() {
+  drop = null;
+  el.dropCard.hidden = true;
+  if (!el.empty.hidden) setHTML(el.empty, onboardingHTML(false));
+}
+/** the world point of the last right-click (EmptyCanvasMenu adds there) */
+export const menuPoint = () => menuAt ?? toWorld({ x: vp.size.w / 2, y: vp.size.h / 2 });
+
 // ── drawing ──
 const isSel = (kind, id) => S.selection?.kind === kind && S.selection.id === id;
 
@@ -263,7 +418,10 @@ export function render() {
   // keep keyboard focus on the same item across the redraw
   const fe = document.activeElement?.closest?.("#world [tabindex]");
   const keep = fe && FOCUSABLE.map(k => [k, fe.dataset[k]]).find(([, v]) => v);
-  const all = [...S.visibleLinks, ...S.ghostLinks];
+  // the arrow being rewired is drawn as the dashed preview instead
+  const hidden = drag?.kind === "rewire" && drag.moved ? drag.link.id : null;
+  const shown = hidden ? S.visibleLinks.filter(l => l.id !== hidden) : S.visibleLinks;
+  const all = [...shown, ...S.ghostLinks];
   const pos = id => {
     const n = S.hereIndex.get(id);
     if (n) return { x: n.x, y: n.y };
@@ -274,7 +432,7 @@ export function render() {
   const flows = new Map(all.map(l => [l.id, flow(l)]));
 
   el.ghostLinks.innerHTML = S.ghostLinks.map(l => linkSVG(l, flows.get(l.id), true)).join("");
-  el.links.innerHTML = S.visibleLinks.map(l => linkSVG(l, flows.get(l.id), false)).join("");
+  el.links.innerHTML = shown.map(l => linkSVG(l, flows.get(l.id), false)).join("");
   el.ghosts.innerHTML = S.ghosts.map(g => {
     const f = frameAt(g);
     return `<div class="ghost" data-ghost="${esc(g.id)}" tabindex="0" role="button" style="left:${f.x}px;top:${f.y}px"
@@ -303,15 +461,32 @@ export function render() {
   el.pins.innerHTML = pins;
   el.tags.innerHTML = tags;
   el.agents.innerHTML = showAgents() ? S.nodes.map(n => agentStackHTML(n, at)).join("") : "";
+  el.handles.innerHTML = handlesHTML();
 
   el.empty.hidden = S.nodes.length > 0 || S.ghosts.length > 0;
   // written only when it changes, so a focused button keeps its focus through the 2 s refresh
-  if (!el.empty.hidden) setHTML(el.empty, onboardingHTML());
+  if (!el.empty.hidden) setHTML(el.empty, onboardingHTML(!!drop));
   if (vp.needsFit && S.nodes.length && vp.size.w) fit(); else applyView();
   if (keep) {
     const attr = keep[0] === "agents" ? "data-agents" : `data-${keep[0]}`;
     [...el.world.querySelectorAll(`[${attr}][tabindex]`)].find(x => x.getAttribute(attr) === keep[1])?.focus({ preventScroll: true });
   }
+}
+
+/** the selected arrow's two ends: drag one onto another card to change who sends or receives (EndpointHandle) */
+function handlesHTML() {
+  const sel = S.selection;
+  if (sel?.kind !== "edge") return "";
+  const l = S.visibleLinks.find(x => x.id === sel.id), r = l && routes.get(l.id);
+  if (!r) return "";
+  const moving = drag?.kind === "rewire" && drag.moved && drag.link.id === l.id ? drag : null;
+  const h = (end, p) => {
+    const at = moving?.end === end ? moving.point : p;
+    return `<div class="end ${end}" data-end="${end}" data-lid="${esc(l.id)}" style="left:${at.x}px;top:${at.y}px"
+      title="${esc(end === "tail" ? t("꼬리(보내는 쪽): 다른 노드로 끌어 붙이기") : t("머리(받는 쪽): 다른 노드로 끌어 붙이기"))}"
+      aria-label="${esc(end === "tail" ? t("화살표 꼬리") : t("화살표 머리"))}"><span></span></div>`;
+  };
+  return h("tail", r.start) + h("head", r.end);
 }
 
 function linkSVG(l, f, ghost) {
@@ -375,12 +550,13 @@ function cardHTML(n, usual, flows, at) {
     inc = `<div class="incoming ${worst.labelClass}" title="${esc(help)}" data-full="${esc(head + worst.stageText(at, true))}" data-tiny="${esc(head + worst.tiny(at))}">` +
       `${icon("arrowLeft")}<span>${esc(head + worst.stageText(at, true))}</span></div>`;
   }
-  const cls = ["card", working ? "working" : "", sel ? "selected" : "", shows ? "has-in" : ""].filter(Boolean).join(" ");
+  const targeted = drag?.kind === "link" && drag.target === n.id;
+  const cls = ["card", working ? "working" : "", sel ? "selected" : "", shows ? "has-in" : "", targeted ? "targeted" : ""].filter(Boolean).join(" ");
   const f = frameAt(n);
   return `<div class="${cls}" data-node="${esc(n.id)}" tabindex="0" role="button" aria-pressed="${sel}" style="left:${f.x}px;top:${f.y}px">
     <div class="title">${esc(title(n.id))}</div>
     <div class="meta-row"><span class="meta" data-full="${esc(meta(false))}" data-compact="${esc(meta(true))}">${meta(false)}</span><span class="glyphs">${glyphs}</span></div>
-    ${inc}</div>`;
+    ${inc}<span class="lh" data-link="${esc(n.id)}" aria-hidden="true" title="${esc(t("다른 대화로 끌어서 연결"))}">${icon("plus")}</span></div>`;
 }
 
 

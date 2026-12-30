@@ -9,6 +9,7 @@ const P = {
   arrowDown: '<path d="M8 3v10M4 9l4 4 4-4"/>',
   chevronRight: '<path d="M6 3.5 10.5 8 6 12.5"/>',
   chevronDown: '<path d="M3.5 6 8 10.5 12.5 6"/>',
+  ellipsis: '<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2.4" stroke-linecap="round"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',
   minus: '<path d="M3 8h10"/>',
   fit: '<path d="M3 7V3h4M13 9v4H9M3 3l4 4M13 13 9 9"/>',

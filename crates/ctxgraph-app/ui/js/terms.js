@@ -2,7 +2,7 @@
 // that outlives the app (Rust: term.rs → ctxgraph::pty): quitting only lets go, the next start attaches again and the
 // screen comes back. Closing a tab is the only thing that ends its program.
 // Mac app parts ported: TerminalManager (Terminals.swift), TabStrip / TabChip / TabDot / TabBody and the
-// cards under it (TermViews.swift). Not yet: split panes, vertical tabs, notifications, new conversations.
+// cards under it (TermViews.swift). Not yet: split panes, vertical tabs, notifications.
 import { Terminal } from "../vendor/xterm/xterm.mjs";
 import { FitAddon } from "../vendor/xterm/addon-fit.mjs";
 import { Unicode11Addon } from "../vendor/xterm/addon-unicode11.mjs";
@@ -67,25 +67,82 @@ export function mountTerms(root, invokeFn, handlers) {
 export const hasTab = id => tabs.some(x => x.id === id);
 export const paneVisible = () => visible;
 
-/** Double-click on a card, the inspector button: continue this conversation in a tab (or go to its tab) */
-export function openNode(id) {
+/** Double-click on a card, the inspector button: continue this conversation in a tab (or go to its tab).
+ *  With `model`: open it with that model profile (an open tab is closed and opened again, asking first). */
+export async function openNode(id, model) {
   let tab = tabs.find(x => x.id === id);
   if (tab) {
-    if (tab.space !== S.space) on.space?.(tab.space);
+    if (tab.space !== S.space) {
+      // a card in this workspace brings its tab here; otherwise go where the tab is
+      if (node(id)?.spaces?.includes(S.space)) moveTabs([{ id, from: tab.space }], S.space); else on.space?.(tab.space);
+    }
     const v = views.get(id);
+    if (model && model !== tab.model) {
+      if (v?.state === "running") {
+        const name = S.snap?.models?.find(m => m.id === model)?.name ?? model;
+        const ok = await on.confirm?.(t("«%@» 로 다시 열까요?", name),
+          t("지금 열린 Claude 를 닫고 같은 대화를 새 모델로 이어서 열어요. 대화 기록은 그대로예요. 작업 중이면 중단돼요."), t("다시 열기"));
+        if (!ok) return show(id);
+      }
+      tab.model = model;
+      show(id);
+      return restart(id);
+    }
     if (!v || v.state === "dormant") restart(id);
     show(id);
     return;
   }
   const n = node(id), s = session(id);
   const here = n?.spaces?.includes(S.space) ?? true;
-  tab = { id, kind: "claude", cwd: n?.cwd ?? s?.cwd ?? fmtEnv.home, model: n?.modelID ?? "claude", isNew: false,
+  tab = { id, kind: "claude", cwd: n?.cwd ?? s?.cwd ?? fmtEnv.home, model: model ?? n?.modelID ?? "claude", isNew: false,
           space: here ? S.space : (n?.spaces?.[0] ?? S.space) };
   if (tab.space !== S.space) on.space?.(tab.space);
   tabs.push(tab);
   show(id);
   start(tab);
 }
+
+/** A new conversation (TerminalManager.openNew): its card is placed first (next to `linkTo`, or at `at`), then Claude
+ *  Code starts with --session-id. linkTo's context goes into it. */
+export async function openNew({ cwd, linkTo, model, at } = {}) {
+  const dir = cwd ?? (linkTo && node(linkTo)?.cwd) ?? defaultCwd();
+  const id = await invoke("new_session_id");
+  const tab = { id, kind: "claude", cwd: dir, model: model ?? S.settings.default_model ?? "claude", isNew: true, space: S.space };
+  if (!S.snap?.models?.some(m => m.id === tab.model)) tab.model = "claude";
+  await on.pending?.(id, dir, linkTo, at);
+  tabs.push(tab);
+  show(id);
+  start(tab);
+  return id;
+}
+
+/** the newest conversation's folder (TerminalManager.defaultCwd) */
+const defaultCwd = () => S.sessions.find(s => s.cwd)?.cwd ?? fmtEnv.home;
+
+/** cards moved to another workspace take their tabs along: [{id, from}] (only tabs that were in `from`) */
+export function moveTabs(moved, target) {
+  let changed = false;
+  for (const m of moved) {
+    const tab = tabs.find(x => x.id === m.id);
+    if (!tab || tab.space === target || (m.from != null && tab.space !== m.from)) continue;
+    if (active[tab.space] === tab.id) active[tab.space] = tabs.find(x => x.space === tab.space && x !== tab)?.id;
+    tab.space = target;
+    active[target] ??= tab.id;
+    changed = true;
+  }
+  if (changed) { renderTerms(); save(); }
+}
+
+/** a deleted workspace: its tabs go to `into`, behind the ones there */
+export function mergeSpace(from, into) {
+  const list = tabs.filter(x => x.space === from);
+  if (!list.length) return;
+  moveTabs(list.map(x => ({ id: x.id, from })), into);
+  delete active[from];
+  save();
+}
+
+export const tabsIn = sp => tabs.filter(x => x.space === sp).length;
 
 export function openShell(cwd) {
   const id = "sh-" + crypto.randomUUID().slice(0, 13);
@@ -166,6 +223,7 @@ async function runSteps(spec, dump) {
     else if (cmd === "click") el.root.querySelector(`.tover [data-act="${arg}"]`)?.click();
     else if (cmd === "press") document.querySelector(arg)?.click();
     else if (cmd === "dump") { await sleep(400); dump(); }
+    else if (on.step) await on.step(cmd, arg);
   }
 }
 
@@ -227,7 +285,8 @@ async function restart(id) {
   if (!tab) return;
   dispose(id);
   await invoke("term_close", { id });
-  if (tab.kind === "claude") tab.isNew = !session(id) && !node(id);
+  // a conversation started here stays new until its transcript shows up in the list
+  if (tab.kind === "claude") tab.isNew = !session(id) && (tab.isNew || !node(id));
   start(tab);
 }
 

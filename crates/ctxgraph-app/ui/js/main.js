@@ -1,12 +1,15 @@
 // Entry: load data from the Rust side, keep it fresh (graph every 2 s, conversation list after each 30 s scan).
 import { t, setLang, LANG } from "./i18n.js";
-import { env as fmtEnv } from "./fmt.js";
-import { S, setSnapshot, setSessions, switchSpace, reveal, spaceName, flow } from "./store.js";
-import { mountCanvas, render, fitTexts, fit, step, setZoom, spaceChanged, revealCard, setNotices } from "./canvas.js";
+import { env as fmtEnv, ago, esc } from "./fmt.js";
+import { S, setSnapshot, setSessions, switchSpace, reveal, spaceName, flow, title, sessionTitle, otherSpaceName, isHere } from "./store.js";
+import { mountCanvas, render, fitTexts, fit, step, setZoom, spaceChanged, revealCard, setNotices, dragging, menuPoint, vp } from "./canvas.js";
 import { mountSidebar, renderSidebar, focusSearch, bindRowKeys } from "./sidebar.js";
 import { mountInspector, renderInspector } from "./inspector.js";
 import { mountSetup, openSettings, hookNotices, act as setupAct, setupDump } from "./setup.js";
-import { mountTerms, renderTerms, openNode, togglePane, spaceChanged as termsSpaceChanged, termsDump, runTestActions } from "./terms.js";
+import { mountTerms, renderTerms, openNode, openNew, togglePane, spaceChanged as termsSpaceChanged, termsDump, runTestActions,
+         moveTabs, mergeSpace, tabsIn, hasTab } from "./terms.js";
+import { mountMenus } from "./menu.js";
+import * as E from "./edits.js";
 
 const invoke = window.__TAURI__?.core?.invoke ?? mockInvoke;
 let info = {}, lastSnap = "", lastRender = 0, scanning = false, failed = null, notice = null, noticeTimer = 0;
@@ -65,6 +68,7 @@ function showNotice(text) {
 }
 
 async function poll() {
+  if (dragging()) return;          // a card being dragged would jump back to its saved spot
   try {
     const snap = await invoke("snapshot");
     failed = null;
@@ -93,27 +97,80 @@ async function rescan() {
   draw();
 }
 
+/** the workspace shown is saved (current_space), so the next start and the Mac app open it too */
+function saveSpace() {
+  if (!info.newer && window.__TAURI__) invoke("edit", { ops: [{ op: "space.current", id: S.space }] }).catch(() => {});
+}
+
 function goSpace(id) {
   const from = S.space;
-  if (switchSpace(id)) { spaceChanged(from, id); termsSpaceChanged(); draw(); }
+  if (switchSpace(id)) { saveSpace(); spaceChanged(from, id); termsSpaceChanged(); draw(); }
 }
 
 function goNode(id) {
   const from = S.space;
   reveal(id);
-  if (S.space !== from) { spaceChanged(from, S.space); termsSpaceChanged(); }
+  if (S.space !== from) { saveSpace(); spaceChanged(from, S.space); termsSpaceChanged(); }
   draw();
   revealCard(id);
 }
 
+const canTerm = () => window.__TAURI__ || window.CTX_MOCK?.terms;
+
 /** Continue a conversation in a terminal tab (the inspector won't cover the graph meanwhile, like the Mac app) */
-function openInTerminal(id) {
-  if (!window.__TAURI__ && !window.CTX_MOCK?.terms) return showNotice(t("미리보기에서는 터미널을 열 수 없어요"));
+function openInTerminal(id, model) {
+  if (!canTerm()) return showNotice(t("미리보기에서는 터미널을 열 수 없어요"));
   S.selection = null;
-  openNode(id);
+  openNode(id, model);
   draw();
   // the pane may have just taken space from the graph: keep that card in view once the canvas has its new size
   requestAnimationFrame(() => requestAnimationFrame(() => revealCard(id)));
+}
+
+/** a new conversation (⌘T, menus): its card first, then Claude Code in a tab */
+async function newConversation(o = {}) {
+  if (!canTerm()) return showNotice(t("미리보기에서는 터미널을 열 수 없어요"));
+  if (info.newer) return showNotice(t("이 데이터는 더 새 CtxGraph 가 만든 형식이라 고치지 않아요"));
+  await openNew(o);
+  draw();
+}
+
+/** "find a conversation to add here" (AddConversationSheet) */
+function openAddSheet(at) {
+  let d = document.getElementById("add-sheet");
+  if (!d) {
+    d = document.createElement("dialog");
+    d.id = "add-sheet";
+    d.setAttribute("aria-labelledby", "add-title");
+    document.body.append(d);
+    d.addEventListener("click", e => {
+      const b = e.target.closest("[data-pick]");
+      if (b) { d.close(); E.addNode(b.dataset.pick, d.at); }
+      else if (e.target.closest('[data-act="cancel"]')) d.close();
+    });
+    d.addEventListener("input", () => fill());
+    d.addEventListener("keydown", e => {
+      if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); d.querySelector("[data-pick]")?.click(); }
+    });
+  }
+  const fill = () => {
+    const q = d.querySelector("input").value.trim().toLowerCase();
+    const list = (q ? S.sessions.filter(s => [title(s.session_id), sessionTitle(s), s.first_prompt ?? "", s.last_prompt ?? "", s.cwd ?? ""]
+      .some(v => v.toLowerCase().includes(q)) || s.session_id.startsWith(q)) : S.sessions).slice(0, 200);
+    d.querySelector(".plist").innerHTML = list.map(s => {
+      const id = s.session_id, sp = otherSpaceName(id);
+      const meta = [ago(s.mtime), ...(sp ? [`«${sp}»`] : []), ...(isHere(id) ? [t("이 공간 그래프에 있음")] : [])].join(" · ");
+      return `<button type="button" class="pick" data-pick="${esc(id)}"><span class="t">${esc(title(id))}</span><span class="m">${esc(meta)}</span></button>`;
+    }).join("") || `<div class="none">${esc(t("맞는 대화가 없어요"))}</div>`;
+  };
+  d.at = at;
+  d.innerHTML = `<h2 id="add-title">${esc(t("여기에 대화 추가"))}</h2>
+    <input type="search" placeholder="${esc(t("제목·내용·폴더 검색 (Return = 맨 위 대화)"))}" aria-label="${esc(t("제목·내용·폴더 검색"))}" spellcheck="false" autocomplete="off">
+    <div class="plist"></div>
+    <div class="foot"><span>${esc(t("이미 그래프에 있는 대화를 고르면 이 자리로 옮겨요"))}</span><button type="button" class="btn" data-act="cancel">${esc(t("취소"))}</button></div>`;
+  fill();
+  d.showModal();
+  d.querySelector("input").focus();
 }
 
 async function start() {
@@ -123,6 +180,12 @@ async function start() {
   fmtEnv.home = info.home ?? "";
   fmtEnv.sep = info.sep ?? "/";
   mountSidebar(document.getElementById("sidebar"), { space: goSpace, reveal: goNode, settings: openSettings });
+  mountMenus(invoke);
+  E.mountEdits(invoke, {
+    refresh: poll, notice: showNotice, changed: draw, space: goSpace, reveal: goNode, fit,
+    open: openInTerminal, openNew: newConversation, findToAdd: openAddSheet, hasTab, tabsIn,
+    moveTabs: (ids, target, done) => moveTabs(done, target), mergeTabs: mergeSpace,
+  });
   mountSetup(invoke, { changed: () => draw(), notice: showNotice });
   // buttons in the start guide and in notices
   document.getElementById("graph").addEventListener("click", e => {
@@ -138,7 +201,9 @@ async function start() {
   mountInspector(document.getElementById("inspector"), invoke, { changed: draw, reveal: goNode, open: openInTerminal });
   const actions = info.test?.CTXGRAPH_TEST_ACTIONS;
   mountTerms(document.getElementById("terms"), invoke, {
-    space: goSpace, notice: showNotice,
+    space: goSpace, notice: showNotice, confirm: E.confirmBox, step: testStep,
+    // a new conversation's card comes first, linked from where it was started
+    pending: async (id, cwd, linkTo, at) => { await E.addPendingNode(id, cwd, linkTo, at); if (linkTo) await E.link(linkTo, id, false); },
     // screen checks run once the saved tabs are back
     restored: () => { if (actions) runTestActions(actions, () => invoke("test_dump", { text: testDump() })); },
   });
@@ -152,6 +217,17 @@ async function start() {
     if (mod && !e.shiftKey && e.key.toLowerCase() === "j") { e.preventDefault(); togglePane(); return; }
     if (mod && e.key === ",") { e.preventDefault(); openSettings(); return; }
     if (mod && e.key === "Enter" && S.selection?.kind === "node") { e.preventDefault(); openInTerminal(S.selection.id); return; }
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") { e.preventDefault(); newConversation(); return; }
+    if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "n") { e.preventDefault(); E.createSpaceAsk(); return; }
+    // delete the selected card or arrow: ⌘⌫ on a Mac (Graph menu), Delete elsewhere
+    if (!typing && S.selection && ((isMac && e.metaKey && e.key === "Backspace") || (!isMac && e.key === "Delete"))) {
+      e.preventDefault(); E.deleteSelection(); return;
+    }
+    // next / previous workspace: ⌃⌘↓ ⌃⌘↑ on a Mac, Ctrl+PageDown / PageUp elsewhere
+    if (isMac ? e.ctrlKey && e.metaKey && (e.key === "ArrowDown" || e.key === "ArrowUp")
+              : e.ctrlKey && !e.shiftKey && (e.key === "PageDown" || e.key === "PageUp")) {
+      e.preventDefault(); E.cycleSpace(e.key === "ArrowDown" || e.key === "PageDown" ? 1 : -1); return;
+    }
     if (e.key === "Escape" && !typing && S.selection) { S.selection = null; draw(); return; }
     if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); focusSearch(); return; }
     if (mod && e.altKey && e.code === "Digit0") { e.preventDefault(); fit(); return; }
@@ -171,6 +247,104 @@ async function start() {
   rescan();
   setInterval(poll, 2000);
   setInterval(rescan, 30_000);
+}
+
+const isMac = navigator.platform.startsWith("Mac");
+
+// ── screen checks: editing steps (CTXGRAPH_TEST_ACTIONS, run by terms.js) ──
+// The same names as the Mac app's test actions where it has them, so one sequence drives both apps
+// (tools/edit_parity.sh compares the database rows afterwards).
+const findID = p => (p.startsWith("#") ? S.sessions[Number(p.slice(1))]?.session_id
+  : S.allNodes.find(n => n.id.startsWith(p))?.id ?? S.sessions.find(s => s.session_id.startsWith(p))?.session_id);
+const spaceID = name => S.spaces.find(s => s.name === name)?.id ?? (/^\d+$/.test(name) ? S.spaces[Number(name)]?.id : null);
+const nums = a => a.map(Number);
+
+/** where a world point is in the window (for pointer gestures) */
+function clientAt(p) {
+  const r = document.getElementById("graph").getBoundingClientRect();
+  return { x: r.left + vp.pan.x + p.x * vp.zoom, y: r.top + vp.pan.y + p.y * vp.zoom };
+}
+
+/** a pointer drag as real events: down on `from` (element), moves, up at `to` (client point) */
+async function gesture(fromEl, to, start) {
+  const r = fromEl.getBoundingClientRect(), a = start ?? { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  const ev = (type, p, target) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true,
+    clientX: p.x, clientY: p.y, button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 7, isPrimary: true, pointerType: "mouse" }));
+  ev("pointerdown", a, fromEl);
+  const target = document.getElementById("graph").contains(fromEl) ? document.getElementById("graph") : document;
+  for (let k = 1; k <= 8; k++) {
+    ev("pointermove", { x: a.x + (to.x - a.x) * k / 8, y: a.y + (to.y - a.y) * k / 8 }, target);
+    await new Promise(r => requestAnimationFrame(r));
+  }
+  ev("pointerup", to, target);
+}
+
+async function testStep(cmd, arg) {
+  const a = arg.split("|");
+  const at = () => ({ x: Number(a[1]), y: Number(a[2]) });
+  switch (cmd) {
+    case "newspace": { const id = await E.createSpaceNamed(arg); return !!id; }
+    case "space": { const id = spaceID(arg); if (id) goSpace(id); return true; }
+    case "renamespace": return E.renameSpace(spaceID(a[0]), a[1]);
+    case "movespace": return E.moveSpaceBy(spaceID(a[0]), Number(a[1]));
+    case "delspace": return E.deleteSpaceNow(spaceID(arg));
+    case "add": return E.addNode(findID(arg));
+    case "addat": return E.addNode(findID(a[0]), at());
+    case "addto": return E.addNodesToSpace([findID(a[0])], spaceID(a[1]));
+    case "position": return E.moveCard(findID(a[0]), at());
+    case "movenode": return E.moveNodes([findID(a[0])], spaceID(a[1]));
+    case "alsoshow": return E.setShown(findID(a[0]), spaceID(a[1]), true);
+    case "unplace": return E.setShown(findID(a[0]), spaceID(a[1]), false);
+    case "removenode": return E.removeNode(findID(arg));
+    case "link": return E.link(findID(a[0]), findID(a[1]));
+    case "unlink": return E.unlink(findID(a[0]), findID(a[1]));
+    case "dir": return E.setDirection(findID(a[0]), findID(a[1]), a[2]);
+    case "label": return E.setLabel(findID(a[0]), a[1]);
+    case "pending": return E.addPendingNode(a[0], a[1], a[2] ? findID(a[2]) : null);
+    case "menu": return E.testMenu(arg);
+    case "dialog": E.testDialog?.set(arg); E.testDialog?.ok(); return true;
+    case "dialog!": E.testDialog?.el.close(); return true;
+    case "select": { const id = findID(arg); S.selection = id ? { kind: "node", id } : null; draw(); return true; }
+    case "selectedge": { const l = S.links.find(x => x.src.startsWith(a[0]) && x.dst.startsWith(a[1])); S.selection = l ? { kind: "edge", id: l.id } : null; draw(); return true; }
+    case "fill": {   // fill:<selector>|<text> — type into a field, then leave it
+      const i = document.querySelector(a[0]);
+      if (!i) return false;
+      i.focus(); i.value = a.slice(1).join("|");
+      i.dispatchEvent(new Event("input", { bubbles: true }));
+      i.blur();
+      return true;
+    }
+    case "key": {
+      const [key, ...mods] = arg.split("+").reverse();
+      document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, metaKey: mods.includes("meta"), ctrlKey: mods.includes("ctrl"),
+                                                             shiftKey: mods.includes("shift"), altKey: mods.includes("alt") }));
+      return true;
+    }
+    case "drag": {   // drag:card|<id>|dx|dy · drag:link|<a>|<b> · drag:end|<src>|<dst>|tail|<c> · drag:row|<id>|x|y (world)
+      const [kind, x, ...rest] = a;
+      if (kind === "card") {
+        const c = document.querySelector(`[data-node="${CSS.escape(findID(x))}"]`), r = c.getBoundingClientRect();
+        const [dx, dy] = nums(rest), mid = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        await gesture(c.querySelector(".title"), { x: mid.x + dx * vp.zoom, y: mid.y + dy * vp.zoom }, mid);
+      } else if (kind === "link") {
+        const from = document.querySelector(`[data-node="${CSS.escape(findID(x))}"] .lh`);
+        const to = S.hereIndex.get(findID(rest[0]));
+        await gesture(from, clientAt(to));
+      } else if (kind === "end") {
+        const l = S.links.find(z => z.src.startsWith(x) && z.dst.startsWith(rest[0]));
+        S.selection = { kind: "edge", id: l.id };
+        draw();
+        const h = document.querySelector(`#handles [data-end="${rest[1]}"]`);
+        await gesture(h, clientAt(S.hereIndex.get(findID(rest[2]))));
+      } else if (kind === "row") {
+        const row = document.querySelector(`#side-list [data-session="${CSS.escape(findID(x))}"]`);
+        await gesture(row, clientAt({ x: Number(rest[0]), y: Number(rest[1]) }));
+      }
+      await new Promise(r => setTimeout(r, 300));
+      return true;
+    }
+  }
+  return false;
 }
 
 /** CTXGRAPH_SELECT=<id prefix>, CTXGRAPH_SELECT_EDGE=<src>,<dst>, CTXGRAPH_SELECT_AGENT=<prefix>, CTXGRAPH_EXPAND_AGENTS=1 */
@@ -209,6 +383,15 @@ function testDump() {
     pane: !document.getElementById("terms").hidden,
     onboarding: document.getElementById("empty").hidden ? null : document.getElementById("empty").innerText,
     setup: setupDump(),
+    graph: {
+      space: spaceName(S.space),
+      spaces: S.spaces.map(sp => ({ name: sp.name, cards: [...(S.placed.get(sp.id) ?? new Map())].map(([id, p]) => `${id.slice(-4)}@${p.x},${p.y}`) })),
+      links: S.links.map(l => `${l.src.slice(-4)}>${l.dst.slice(-4)}`),
+      labels: [...S.labels].map(([k, v]) => `${k.slice(-4)}=${v}`),
+      selection: S.selection ? `${S.selection.kind}:${S.selection.id.split(">").map(x => x.slice(-4)).join(">")}` : null,
+      inspector: document.getElementById("inspector").hidden ? null : document.getElementById("inspector").innerText,
+      dialog: document.querySelector("dialog[open]")?.innerText ?? null,
+    },
   }, null, 1);
 }
 

@@ -221,6 +221,14 @@ pub fn connect(create: bool) -> Res<Option<Connection>> {
     Ok(Some(con))
 }
 
+/// A fresh database in memory with the full schema (tests)
+pub fn memory() -> Res<Connection> {
+    let con = Connection::open_in_memory()?;
+    con.execute_batch(SCHEMA)?;
+    migrate(&con)?;
+    Ok(con)
+}
+
 /// `connect()` for commands that need the database
 pub fn open() -> Res<Connection> {
     connect(true)?.ok_or_else(|| Error::Exit("graph.sqlite".into()))

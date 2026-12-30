@@ -352,6 +352,35 @@ pub fn realpath(p: &str) -> String {
     }
 }
 
+/// `n` random lowercase hex digits for ids (workspace ids, new conversations). Not for secrets: the
+/// randomness is the standard library's OS-seeded hasher keys, mixed with the clock and a counter.
+pub fn random_hex(n: usize) -> String {
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let mut out = String::new();
+    while out.len() < n {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(COUNT.fetch_add(1, Ordering::Relaxed));
+        h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        h.write_u32(std::process::id());
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out.truncate(n);
+    out
+}
+
+/// A new conversation id in Claude Code's form (UUID v4)
+pub fn uuid4() -> String {
+    let h = random_hex(32).into_bytes();
+    let mut s = String::from_utf8(h).unwrap_or_default();
+    // version 4, variant 10xx
+    s.replace_range(12..13, "4");
+    let v = u8::from_str_radix(&s[16..17], 16).unwrap_or(0) & 0x3 | 0x8;
+    s.replace_range(16..17, &format!("{v:x}"));
+    format!("{}-{}-{}-{}-{}", &s[0..8], &s[8..12], &s[12..16], &s[16..20], &s[20..32])
+}
+
 /// `shlex.split` (POSIX mode) for one command line: quotes, backslash escapes outside single quotes.
 /// None when a quote is left open.
 pub fn shell_split(s: &str) -> Option<Vec<String>> {

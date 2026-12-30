@@ -3,8 +3,12 @@ import { t } from "./i18n.js";
 import { ago, esc, shortPath } from "./fmt.js";
 import { icon } from "./icons.js";
 import { S, title, sessionTitle, isHere, otherSpaceName, nodeCount, node, usualCwd } from "./store.js";
+import { popup } from "./menu.js";
+import { addNode, addNodesToSpace, spaceMenu, rowMenu, createSpaceAsk } from "./edits.js";
+import { dropAt, dropEnd } from "./canvas.js";
 
-let el = {}, query = "", actions = {};
+let el = {}, query = "", actions = {}, press = null, dragged = false;
+const isMac = navigator.platform.startsWith("Mac");
 
 export function mountSidebar(root, on) {
   actions = on;
@@ -18,11 +22,67 @@ export function mountSidebar(root, on) {
   el.input.addEventListener("input", () => { query = el.input.value; renderSidebar(); });
   el.input.addEventListener("keydown", e => { if (e.key === "Escape") { el.input.value = ""; query = ""; renderSidebar(); } });
   el.list.addEventListener("click", e => {
+    if (dragged) { dragged = false; return; }
+    if (e.target.closest('[data-act="newspace"]')) return createSpaceAsk();
     const sp = e.target.closest("[data-space]");
     if (sp) return actions.space(sp.dataset.space);
     const row = e.target.closest("[data-session]");
     if (row && node(row.dataset.session)) actions.reveal(row.dataset.session);
   });
+  // double-click a conversation: into the graph (ListDrag)
+  el.list.addEventListener("dblclick", e => {
+    const row = e.target.closest("[data-session]");
+    if (row) addNode(row.dataset.session);
+  });
+  el.list.addEventListener("contextmenu", e => {
+    if (e.target.closest("input")) return;
+    e.preventDefault();
+    const r = e.target.getBoundingClientRect?.(), at = !e.clientX && !e.clientY && r ? { x: r.left + 12, y: r.bottom - 4 } : null;
+    const sp = e.target.closest("[data-space]"), row = e.target.closest("[data-session]");
+    const space = sp && S.spaces.find(x => x.id === sp.dataset.space);
+    if (space) popup(spaceMenu(space), at);
+    else if (row) popup(rowMenu(row.dataset.session), at);
+  });
+  bindRowDrag();
+}
+
+/** drag a conversation onto the graph (adds it there) or onto a workspace row (adds it to that workspace) */
+function bindRowDrag() {
+  el.list.addEventListener("pointerdown", e => {
+    const row = e.target.closest("[data-session]");
+    if (!row || e.button !== 0 || (isMac && e.ctrlKey)) return;
+    press = { id: row.dataset.session, x: e.clientX, y: e.clientY, pid: e.pointerId, active: false };
+  });
+  const target = e => document.elementFromPoint(e.clientX, e.clientY)?.closest("#side-list [data-space]");
+  document.addEventListener("pointermove", e => {
+    if (!press || e.pointerId !== press.pid) return;
+    if (!press.active) {
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 4) return;
+      press.active = true;
+      document.body.classList.add("list-drag");
+    }
+    const p = dropAt(e.clientX, e.clientY, title(press.id), 1);
+    const sp = p ? null : target(e);
+    for (const r of el.list.querySelectorAll(".space-row.drop")) if (r !== sp) r.classList.remove("drop");
+    sp?.classList.add("drop");
+  });
+  const end = e => {
+    if (!press || e.pointerId !== press.pid) return;
+    const pr = press;
+    press = null;
+    if (!pr.active) return;
+    dragged = true;
+    setTimeout(() => { dragged = false; }, 0);
+    document.body.classList.remove("list-drag");
+    const p = e.type === "pointerup" ? dropAt(e.clientX, e.clientY, title(pr.id), 1) : null;
+    const sp = p || e.type !== "pointerup" ? null : target(e);
+    dropEnd();
+    for (const r of el.list.querySelectorAll(".space-row.drop")) r.classList.remove("drop");
+    if (p) addNode(pr.id, p);
+    else if (sp) addNodesToSpace([pr.id], sp.dataset.space);
+  };
+  document.addEventListener("pointerup", end);
+  document.addEventListener("pointercancel", end);
 }
 
 export const focusSearch = () => { el.input?.focus(); el.input?.select(); };
@@ -40,10 +100,12 @@ export function renderSidebar(scanning = false) {
   const keep = el.list.scrollTop;
   let h = "";
   if (!query.trim()) {
-    h += `<div class="sec-head">${esc(t("작업 공간"))}</div>`;
+    const add = t("새 작업 공간");
+    h += `<div class="sec-head"><span>${esc(t("작업 공간"))}</span><button type="button" class="sec-add" data-act="newspace"
+      aria-label="${esc(add)}" title="${esc(`${add} (${isMac ? "⇧⌘N" : "Ctrl+Shift+N"})`)}">${icon("plus")}</button></div>`;
     S.spaces.forEach((sp, i) => {
       const cur = sp.id === S.space, n = nodeCount(sp.id);
-      const help = (cur ? t("지금 공간") : t("이 공간으로 가기")) + t(" · 노드 %lld", n) + (i < 9 ? ` · ⌃${i + 1}` : "");
+      const help = (cur ? t("지금 공간") : t("이 공간으로 가기")) + t(" · 노드 %lld", n) + (i < 9 ? ` · ${isMac ? "⌘" : "Ctrl+"}${i + 1}` : "");
       h += `<button class="space-row ${cur ? "current" : ""}" data-space="${esc(sp.id)}" title="${esc(help)}" ${cur ? 'aria-current="true"' : ""}>
         <span class="ic">${icon(cur ? "stackFill" : "stack")}</span><span class="name">${esc(sp.name)}</span>
         <span class="count">${n > 0 ? n : ""}</span></button>`;
@@ -61,8 +123,8 @@ export function renderSidebar(scanning = false) {
     const dotHelp = live === "busy" ? t("Claude 가 답하는 중") : live == null ? t("닫혀 있음") : t("열려 있음 (대기)");
     const sel = S.selection?.kind === "node" && S.selection.id === id;
     const inGraph = !!node(id);
-    h += `<div class="sess-row ${sel ? "selected" : ""}" data-session="${esc(id)}" role="listitem" ${inGraph ? 'tabindex="0"' : ""}
-      title="${esc(elsewhere ? t("«%@» 공간 그래프에 있음", elsewhere) : "")}" style="${inGraph ? "cursor:pointer" : ""}">
+    h += `<div class="sess-row ${sel ? "selected" : ""}" data-session="${esc(id)}" role="listitem" tabindex="0"
+      title="${esc(elsewhere ? t("«%@» 공간 그래프에 있음", elsewhere) : inGraph ? "" : t("끌어서 그래프에 놓거나 더블클릭해서 추가"))}" style="${inGraph ? "cursor:pointer" : ""}">
       <span class="dot ${dot}" title="${esc(dotHelp)}"></span>
       <div class="body"><div class="t">${esc(title(id))}</div><div class="m">${esc(meta)}</div></div>
       ${here ? `<span class="g" title="${esc(t("이 공간 그래프에 있음"))}">${icon("graph")}</span>` : ""}</div>`;
@@ -80,6 +142,8 @@ export function bindRowKeys() {
     if (e.target.closest("input")) return;
     e.preventDefault();
     const row = e.target.closest("[data-session]");
-    if (row && node(row.dataset.session)) actions.reveal(row.dataset.session);
+    if (!row) return;
+    // in the graph: show it; not yet: add it (double-click does the same)
+    if (node(row.dataset.session)) actions.reveal(row.dataset.session); else addNode(row.dataset.session);
   });
 }

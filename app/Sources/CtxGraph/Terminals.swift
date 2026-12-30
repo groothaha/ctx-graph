@@ -1128,6 +1128,10 @@ final class TerminalManager: NSObject, ObservableObject {
     /// 화면 점검용 (CTXGRAPH_TEST_ACTIONS="shell:/dir;;type:ls;;split:h;;split:v;;vertical;;focus:0;;closeall;;quit")
     private func runTestActions(_ spec: String) {
         let steps = spec.components(separatedBy: ";;")
+        // 시험: 세션 앞부분 → 그래프 노드, 없으면 대화 목록
+        func testID(_ p: String) -> String? {
+            store?.allNodes.first(where: { $0.id.hasPrefix(p) })?.id ?? store?.sessions.first(where: { $0.id.hasPrefix(p) })?.id
+        }
         Task {
             for st in steps {
                 try? await Task.sleep(nanoseconds: 1_300_000_000)
@@ -1192,6 +1196,39 @@ final class TerminalManager: NSObject, ObservableObject {
                 case "label":   // "세션앞부분|이름" (대화 이름 바꾸기)
                     let a = arg.components(separatedBy: "|")
                     if a.count == 2, let s = store?.sessions.first(where: { $0.id.hasPrefix(a[0]) }) { store?.setLabel(s.id, a[1]) }
+                case "renamespace":   // "옛 이름|새 이름"
+                    let a = arg.components(separatedBy: "|")
+                    if a.count == 2, let sp = store?.spaces.first(where: { $0.name == a[0] }) { store?.renameSpace(sp.id, a[1]) }
+                case "movespace":   // "이름|±1"
+                    let a = arg.components(separatedBy: "|")
+                    if a.count == 2, let d = Int(a[1]), let sp = store?.spaces.first(where: { $0.name == a[0] }) { store?.moveSpace(sp.id, by: d) }
+                case "add": if let id = testID(arg) { store?.addNode(id) }
+                case "addat":   // "세션앞부분|x|y" (그래프 좌표 — 빈 곳 메뉴·끌어 놓기와 같은 경로)
+                    let a = arg.components(separatedBy: "|")
+                    if a.count == 3, let id = testID(a[0]), let x = Double(a[1]), let y = Double(a[2]) { store?.addNode(id, at: CGPoint(x: x, y: y)) }
+                case "addto":   // "세션앞부분|공간이름" (사이드바의 공간 줄에 놓기)
+                    let a = arg.components(separatedBy: "|")
+                    if a.count == 2, let id = testID(a[0]), let sp = store?.spaces.first(where: { $0.name == a[1] }) { store?.addNodes([id], toSpace: sp.id) }
+                case "position":   // "세션앞부분|x|y" (카드를 끌어 놓은 자리)
+                    let a = arg.components(separatedBy: "|")
+                    if a.count == 3, let id = testID(a[0]), store?.isHere(id) == true, let x = Double(a[1]), let y = Double(a[2]) {
+                        store?.move(id, to: CGPoint(x: x, y: y))
+                        store?.persistPosition(id)
+                    }
+                case "unplace":   // "세션앞부분|공간이름" (인스펙터 공간 체크 끄기)
+                    let a = arg.components(separatedBy: "|")
+                    if a.count == 2, let id = testID(a[0]), let sp = store?.spaces.first(where: { $0.name == a[1] }) { store?.setShown(id, in: sp.id, false) }
+                case "link", "unlink":   // "보내는 쪽|받는 쪽"
+                    let a = arg.components(separatedBy: "|")
+                    if a.count == 2, let s = testID(a[0]), let d = testID(a[1]) {
+                        if parts[0] == "link" { store?.link(s, d) } else { store?.unlink(s, d) }
+                    }
+                case "dir":   // "a|b|forward|backward|both"
+                    let a = arg.components(separatedBy: "|")
+                    if a.count == 3, let x = testID(a[0]), let y = testID(a[1]), let d = FlowDirection(rawValue: a[2]) { store?.setDirection(from: x, to: y, d) }
+                case "pending":   // "새 ID|폴더|옆 노드 앞부분 (비워도 됨)" — 앱에서 새로 시작한 대화의 카드
+                    let a = arg.components(separatedBy: "|")
+                    if a.count >= 2 { store?.addPendingNode(a[0], cwd: a[1], near: a.count > 2 && !a[2].isEmpty ? testID(a[2]) : nil) }
                 case "removenode": if let n = store?.allNodes.first(where: { $0.id.hasPrefix(arg) }) { store?.removeNode(n.id) }
                 case "delspace": if let sp = store?.spaces.first(where: { $0.name == arg }) { store?.deleteSpace(sp.id) }
                 case "open": if let n = store?.allNodes.first(where: { $0.id.hasPrefix(arg) }) { open(n.id) }

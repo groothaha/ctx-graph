@@ -14,7 +14,7 @@ Code comments are mostly Korean; this document and the user-facing docs are in E
 | `bin/ctxpty.py` | terminal holder: keeps each tab's process alive across app restarts |
 | `bin/ctx-skill*.md` | the `/ctx` skill templates |
 | `crates/ctxgraph/` | the same backend in Rust (`ctxgraph` binary): same commands, database and output as `ctxgraph.py`, for macOS, Linux and Windows. The Mac app still runs `ctxgraph.py`; this is step 1 of the cross-platform app |
-| `crates/ctxgraph-app/` | the cross-platform app (Tauri 2, step 2: read-only). `src/main.rs` reads the graph through the `ctxgraph` crate; `ui/` is plain HTML/CSS/ES modules (no Node): `store.js` (GraphStore + Flow), `route.js` (Traces: pins, right-angle routes, chevrons), `canvas.js` (grid, cards, ghosts, agent stacks, pan/zoom), `sidebar.js`, `inspector.js`, `en.js` (generated). `tools/` exports and checks translations |
+| `crates/ctxgraph-app/` | the cross-platform app (Tauri 2). `src/main.rs` reads the graph through the `ctxgraph` crate; `ui/` is plain HTML/CSS/ES modules (no Node): `store.js` (GraphStore + Flow), `route.js` (Traces: pins, right-angle routes, chevrons), `canvas.js` (grid, cards, ghosts, agent stacks, pan/zoom), `sidebar.js`, `inspector.js`, `en.js` (generated). `tools/` exports and checks translations |
 | `tests/` | backend tests (unittest, standard library only) |
 | `tools/` | `demo_graph.py` (made-up demo data), `compose_demo.py` (README GIF) |
 | `packaging/` | Homebrew cask |
@@ -136,7 +136,7 @@ Quit test instances by PID, not by name. Terminal tabs opened in a test instance
 | `CTXGRAPH_DEBUG=1` | debug log on stderr (`open --stderr <file>`) |
 | `-AppleLanguages "(en)"` | run in English (`--args …`) |
 
-`CTXGRAPH_TEST_ACTIONS` is a `;;`-separated script; each step waits 1.3 s first. Actions include `wait:<s>`, `snap:<png>`, `snapwin:<window title>|<png>`, `rec:<dir>|<fps>|<seconds>|<scale>` (records frames in the background), `fit`, `zoom:<factor>|<x>|<y>`, `hover:<x>,<y>` (pointer at window coordinates), `hoverev:<x>,<y>` (same, through a real `NSEvent`), `peek:<src>,<dst>`, `arrive:<src>,<dst>`, `hookrun:<json file>` (runs the hook with that input — "send a message"), `shell:<dir>`, `type:<text>`, `split:h|v`, `closeall`, `newspace:<name>`, `space:<name or index>`, `movenode:<id>|<space>`, `alsoshow:<id>|<space>`, `removenode:<id>`, `view:<txt>` (dumps nodes per workspace), `quit`, and a few more in `Terminals.swift` (`runTestActions`).
+`CTXGRAPH_TEST_ACTIONS` is a `;;`-separated script; each step waits 1.3 s first. Actions include `wait:<s>`, `snap:<png>`, `snapwin:<window title>|<png>`, `rec:<dir>|<fps>|<seconds>|<scale>` (records frames in the background), `fit`, `zoom:<factor>|<x>|<y>`, `hover:<x>,<y>` (pointer at window coordinates), `hoverev:<x>,<y>` (same, through a real `NSEvent`), `peek:<src>,<dst>`, `arrive:<src>,<dst>`, `hookrun:<json file>` (runs the hook with that input — "send a message"), `shell:<dir>`, `type:<text>`, `split:h|v`, `closeall`, `newspace:<name>`, `space:<name or index>`, `movenode:<id>|<space>`, `alsoshow:<id>|<space>`, `removenode:<id>`, the editing steps `tools/edit_parity.py` uses (`renamespace`, `movespace`, `add`, `addat`, `addto`, `position`, `unplace`, `link`, `unlink`, `dir`, `pending`), `view:<txt>` (dumps nodes per workspace), `quit`, and a few more in `Terminals.swift` (`runTestActions`).
 
 ## The README demo
 
@@ -155,11 +155,11 @@ The hover coordinates depend on the layout; find a point on the line in a snapsh
 
 ## The cross-platform app (crates/ctxgraph-app)
 
-Steps 2 to 4a of the plan: the same graph, inspector, workspaces and search as the Mac app, terminal tabs, and the first-run setup (Claude Code hooks). The graph itself is still read-only: no card or link edits yet (Claude Code's own hooks write, as with the Mac app). The only database writes are the 30-second rescan (the same `ctxgraph scan` the Mac app runs), creating or migrating `graph.sqlite` on first open like `ctxgraph init`, and the two agent switches in Settings. Look and rules follow the Swift code file by file, so when you change how the Mac app draws or words something, change the matching JS module too.
+Steps 2 to 4b of the plan: the same graph, inspector, workspaces and search as the Mac app, terminal tabs, the first-run setup (Claude Code hooks) and graph editing. Look and rules follow the Swift code file by file, so when you change how the Mac app draws or words something, change the matching JS module too.
 
 ```sh
 cd crates/ctxgraph-app && cargo build --release      # Rust 1.92+; Linux also needs libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
-./target/release/ctxgraph-app                        # opens the window on your real graph (read-only)
+./target/release/ctxgraph-app                        # opens the window on your real graph
 ```
 
 The UI is embedded at build time, so rebuild after editing `ui/`. To try it on made-up data, point it at `tools/demo_graph.py` output with `HOME=<dir>/home CTXGRAPH_HOME=<dir>/data CLAUDE_CONFIG_DIR=<dir>/home/.claude`.
@@ -186,6 +186,13 @@ Hooks and first-run setup (`src/setup.rs`, `ui/js/setup.js`, the Mac app's `Onbo
 - Hooks run the `ctxgraph` CLI from `crates/ctxgraph`, never the app: Claude Code starts the hook on every message, and both backends know their hooks by the name `ctxgraph … hook` (`ctxgraph.py` for the Mac app), so neither adds a second set. The app looks for the CLI in `CTXGRAPH_CLI`, then next to its own executable (where a package puts it), then in `crates/ctxgraph/target/<profile>/` when run from the repository. Build both crates.
 - When the Mac app's hooks are in and its script exists, this app counts context as on and leaves them alone; the Mac app likewise accepts hooks that run an existing `ctxgraph` program.
 - Screen checks: `press:<CSS selector>` clicks anything, e.g. `press:#notices [data-act="hooks-on"]`; the dump includes `setup` (the status) and `onboarding` (the guide's text). CI turns the hooks on this way on all three OSes against a demo `CLAUDE_CONFIG_DIR`, then runs the command written to `settings.json` through bash (Git Bash on Windows) with the demo prompt and checks the linked conversation's summary comes back.
+
+Graph editing (`crates/ctxgraph/src/edit.rs`, `src/edit.rs`, `src/menu.rs`, `ui/js/edits.js`, the Mac app's `GraphStore.swift`):
+
+- Cards: drag from the list or double-click a row to add, drag to move, ⌘⌫ / Delete to remove (a card also shown in another workspace only leaves this one). Links: drag a card's ⊕ onto another card, drag an arrow's end to rewire, pick the direction in the arrow's inspector. Workspaces: `+` or ⇧⌘N / Ctrl+Shift+N, right-click to rename, reorder or delete; ⌃⌘↑↓ / Ctrl+PageUp/Down switches. ⌘T / Ctrl+T starts a new conversation. Right-click menus are native (`popup_menu`) with the Mac app's items.
+- Every change is a list of ops sent to the `edit` command, which runs them in one transaction through `ctxgraph::edit` — the same SQL as `GraphStore.swift`, so the two apps can edit one database. Placement (free spot, nearest free spot, clamping to the world) is ported line by line from the Swift. A newer database is never written to.
+- Screen checks: test actions name what to do, by id prefix — `newspace`, `space`, `renamespace`, `movespace`, `delspace`, `add`, `addat`, `addto`, `position`, `movenode`, `alsoshow`, `unplace`, `removenode`, `link`, `unlink`, `dir`, `label`, `pending` (same names and arguments as the Mac app's runner) — or how a person would: `drag:card|<id>|<dx>|<dy>`, `drag:link|<src>|<dst>`, `drag:end|<src>|<dst>|tail/head|<other>`, `drag:row|<id>|<x>|<y>` send real pointer events; `menu:<kind>:<target>|<item>|…` runs a menu item by key (`node`, `edge` `a>b`, `ghost`, `canvas` `x,y`, `space`, …); `dialog:<text>` / `dialog!` answer or cancel the name dialog; `fill:<selector>|<text>`, `key:<mods+key>`, `select:<id>`, `selectedge:<a>|<b>`. The dump gains `graph` (cards per workspace, links, labels, selection, inspector text).
+- CI drags, links, rewires and uses the menus on all three OSes. On macOS it also runs `tools/edit_parity.py`: one sequence of edits on two copies of the demo graph, one in the Mac app and one in this app, must leave the same rows (workspaces by name, placements, nodes, links, labels, current workspace).
 
 Language: `CTXGRAPH_LANG`, else `settings.lang` (what the Mac app chose), else the OS language. The app never sets `CTXGRAPH_LANG` itself, because the backend stores that value in the shared `settings.lang`.
 

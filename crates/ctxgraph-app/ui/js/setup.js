@@ -94,7 +94,7 @@ function step(n, { done = false, failed = false, last = false, title, detail, ac
   </li>`;
 }
 
-export function onboardingHTML() {
+export function onboardingHTML(dropping = false) {
   const st = hs(), busy = setup.busy;
   let first;
   if (setup.error) {
@@ -117,11 +117,10 @@ export function onboardingHTML() {
     detail: ok ? t("켜져 있어요") : t("~/.claude/settings.json 에 훅을 넣어요. 원래 파일은 옆에 백업해요."),
     actions: !ok && claudeOK() ? button("hooks-on", st?.stale ? t("경로 고치기") : t("켜기"), { disabled: busy || !!st?.error, primary: true }) : "",
   });
-  // this app can't edit the graph yet (that comes next): /ctx inside Claude Code adds and links
-  const third = step(3, { last: true, title: t("대화 두 개를 그래프에 넣고 잇기"),
-    detail: t("Claude Code 에서 /ctx 를 입력하면 지금 대화가 그래프에 들어가요. 다른 대화와 이어 달라고 하면 화살표가 생겨요. 카드를 더블클릭하면 오른쪽 터미널에서 이어서 써요.") });
+  const third = step(3, { last: true, title: t("대화 두 개를 끌어 놓고 잇기"),
+    detail: t("왼쪽 목록에서 끌어 놓거나 빈 곳을 우클릭하세요. 카드의 ⊕ 를 다른 카드로 끌면 화살표가 생겨요. 카드를 더블클릭하면 오른쪽 터미널에서 이어서 써요.") });
   return `<section class="onboarding" aria-labelledby="ob-title">
-    <h2 id="ob-title">${esc(t("대화를 이으면 맥락이 흘러요"))}</h2>
+    <h2 id="ob-title">${esc(dropping ? t("놓으면 그래프에 추가돼요") : t("대화를 이으면 맥락이 흘러요"))}</h2>
     <p class="ob-sub">${esc(t("A → B 로 이으면, B 에서 메시지를 보낼 때마다 A 의 최신 요약이 같이 들어가요."))}</p>
     <ol class="ob-steps">${first}${second}${third}</ol>
     ${st?.error ? `<p class="ob-err">${esc(st.error)}</p>` : ""}

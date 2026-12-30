@@ -9,6 +9,7 @@ pub mod i18n;
 pub mod agents;
 pub mod cli;
 pub mod db;
+pub mod edit;
 pub mod error;
 pub mod hook;
 pub mod inject;

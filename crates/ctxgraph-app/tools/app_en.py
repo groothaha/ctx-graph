@@ -24,6 +24,8 @@ EN = {
     "훅이 실행하는 명령": "Hook program",
     "Mac 앱이 넣은 훅이 들어 있어요. 이 앱도 같은 데이터로 그대로 써서 바꾸지 않아요.":
         "The Mac app installed these hooks. This app uses the same data, so it leaves them as they are.",
+    "이 데이터는 더 새 CtxGraph 가 만든 형식이라 고치지 않아요": "This data comes from a newer CtxGraph, so it isn't changed",
+    "끌어서 그래프에 놓거나 더블클릭해서 추가": "Drag onto the graph, or double-click to add",
 }
 
 PLURALS = {

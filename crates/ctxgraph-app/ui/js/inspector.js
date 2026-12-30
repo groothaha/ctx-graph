@@ -1,15 +1,21 @@
-// InspectorPanel (read-only): node, link (context flow) and agent details, floating over the graph.
+// InspectorPanel: node, link (context flow) and agent details, floating over the graph. Names, links, workspaces
+// and arrow directions are edited here as in the Mac app (Panels.swift).
 import { t } from "./i18n.js";
 import { ago, esc, shortPath, oneLine, time, duration, num, now } from "./fmt.js";
 import { icon } from "./icons.js";
 import {
   S, node, session, title, sources, targets, otherSpaceName, spaceName, flow, linkId, pair, agent, agentState,
-  kindLabel, scope, placeTitle, isBusy,
+  kindLabel, scope, placeTitle, isBusy, isHere, sessionTitle,
 } from "./store.js";
+import { popup } from "./menu.js";
+import { setLabel, setLinked, unlink, unlinkPair, setDirection, summarize, isLaunching, removeNode, modelMenu, spacesMenu,
+         moreMenu } from "./edits.js";
 import { orderedAgents, stateText } from "./canvas.js";
 import { hasTab } from "./terms.js";
 
 let el = null, api = null, actions = {};
+let picking = null;             // the open "choose conversations to link" list: {id, dir: "in"|"out", q}
+let rerendering = false;
 const previews = new Map();     // sid → {key, data, loading}
 const details = new Map();      // agent id → {key, data}
 
@@ -29,6 +35,39 @@ export function mountInspector(root, invoke, on) {
     else if (a === "reload") { previews.delete(id); renderInspector(); }
     else if (a === "text") showSheet(id);
     else if (a === "term") actions.open?.(id);
+    else if (a === "unlink") unlink(b.dataset.src, b.dataset.dst);
+    else if (a === "pick") { picking = picking?.dir === b.dataset.dir && picking.id === id ? null : { id, dir: b.dataset.dir, q: "" }; renderInspector(); }
+    else if (a === "summarize") summarize(id, true);
+    else if (a === "remove") removeNode(id);
+    else if (a === "cut") unlink(b.dataset.src, b.dataset.dst);
+    else if (a === "cut-both") unlinkPair(b.dataset.src, b.dataset.dst);
+    else if (a === "model" || a === "spaces" || a === "more") {
+      const r = b.getBoundingClientRect();
+      popup((a === "model" ? modelMenu : a === "spaces" ? spacesMenu : moreMenu)(id), { x: r.left, y: r.bottom + 2 });
+    }
+  });
+  root.addEventListener("change", e => {
+    const c = e.target;
+    if (c.matches('input[type="checkbox"][data-other]') && picking) {
+      const { id, dir } = picking, o = c.dataset.other;
+      setLinked(dir === "in" ? o : id, dir === "in" ? id : o, c.checked);
+    } else if (c.matches('input[type="radio"][name="dir"]')) setDirection(c.dataset.a, c.dataset.b, c.value);
+  });
+  root.addEventListener("input", e => {
+    if (e.target.matches('input[data-keep="pick"]') && picking) { picking.q = e.target.value; renderInspector(); }
+  });
+  // the name: Return saves, Escape puts it back, leaving the field saves (only if it changed — a temporary
+  // title like "new conversation" must not become a name just by looking at it)
+  root.addEventListener("keydown", e => {
+    const i = e.target;
+    if (!i.matches?.("input.name")) return;
+    if (e.key === "Enter") { e.preventDefault(); i.blur(); }
+    else if (e.key === "Escape") { e.preventDefault(); i.value = title(i.dataset.id); i.blur(); }
+  });
+  root.addEventListener("focusout", e => {
+    if (rerendering || !e.target.matches?.("input.name")) return;
+    const id = e.target.dataset.id, v = e.target.value;
+    if (v.trim() !== title(id)) setLabel(id, v);
   });
 }
 
@@ -43,10 +82,19 @@ export function renderInspector() {
   } else if (sel?.kind === "agent" && agent(sel.id)) h = agentHTML(agent(sel.id));
   if (!h) { el.hidden = true; el.innerHTML = ""; return; }
   const keep = el.hidden ? 0 : el.scrollTop, same = el.dataset.sel === `${sel.kind}:${sel.id}`;
+  // a field being typed in survives the redraw (the graph refreshes every 2 s)
+  const f = document.activeElement, field = same && el.contains(f) && f.dataset.keep
+    ? { key: f.dataset.keep, value: f.value, a: f.selectionStart, b: f.selectionEnd } : null;
   el.hidden = false;
   el.dataset.sel = `${sel.kind}:${sel.id}`;
+  rerendering = true;
   el.innerHTML = `<button class="close" data-act="close" aria-label="${esc(t("닫기"))}" title="${esc(t("닫기 (esc)"))}">${icon("close")}</button>${h}`;
+  rerendering = false;
   el.scrollTop = same ? keep : 0;
+  if (field) {
+    const i = el.querySelector(`[data-keep="${field.key}"]`);
+    if (i) { i.value = field.value; i.focus({ preventScroll: true }); try { i.setSelectionRange(field.a, field.b); } catch { /* not a text field */ } }
+  }
 }
 
 /** cut in the middle like the Mac app (".truncationMode(.middle)"): d0a1b2c3-0000-…00-000000000003 */
@@ -56,46 +104,80 @@ const liveText = s => (s === "busy" ? t("작업 중") : s != null ? t("열려 �
 const dot = s => `<span class="agent-dot ${s === "busy" ? "running" : ""}" style="${s === "busy" ? "" : s != null ? "border:1.2px solid var(--text-2)" : ""}"></span>`;
 const link = (id, act = "reveal") => `<button class="lnk" data-act="${act}" data-id="${esc(id)}">${esc(title(id))}</button>`;
 
+const menuBtn = (act, id, text, help) =>
+  `<button type="button" class="lnk menu" data-act="${act}" data-id="${esc(id)}" aria-haspopup="menu" title="${esc(help)}">${esc(text)}${icon("chevronDown")}</button>`;
+
 function nodeHTML(n) {
   const s = session(n.id);
   const incoming = sources(n.id), outgoing = targets(n.id);
-  const model = S.snap?.models?.find(m => m.id === n.modelID)?.name ?? t("Claude (구독 · 기본 모델)");
+  const model = S.snap?.models?.find(m => m.id === (n.modelID ?? "claude"))?.name ?? t("Claude (구독 · 기본 모델)");
+  // link candidates: this workspace first, then cards elsewhere (context flows across workspaces)
+  const others = [...S.nodes.filter(m => m.id !== n.id), ...S.allNodes.filter(m => !isHere(m.id))].map(m => m.id);
+  const busy = isBusy(n.id) || isLaunching(n.id);
+  const mac = navigator.platform.startsWith("Mac");
   let h = `<div class="insp">
-    <div><h1 class="sel">${esc(title(n.id))}</h1></div>
+    <div class="name-box"><input class="name" data-keep="name" data-id="${esc(n.id)}" value="${esc(title(n.id))}"
+      placeholder="${esc(s ? sessionTitle(s) : n.id.slice(0, 8))}" aria-label="${esc(t("이름"))}" spellcheck="false" autocomplete="off">
+      <div class="hint">${esc(t("이름을 바꾸면 그래프와 주입되는 요약 제목에 쓰여요 (Return 으로 저장)"))}</div></div>
     <div class="grid">
       ${row(t("inspector.folder"), `<span class="sel">${esc(shortPath(n.cwd ?? s?.cwd))}</span>`)}
       ${row(t("마지막 활동"), esc(`${ago(s?.mtime)} · ${t("%lld턴", s?.n_prompts ?? 0)}`))}
       ${row(t("상태"), `${dot(s?.live_status)}${esc(liveText(s?.live_status))}`)}
-      ${row(t("inspector.model"), esc(model))}
-      ${row(t("inspector.workspace"), esc(n.spaces.map(spaceName).join(", ")))}
+      ${row(t("inspector.model"), menuBtn("model", n.id, model, t("이 대화를 열 때 쓰는 모델. 열려 있으면 새 모델로 다시 열어요")))}
+      ${row(t("inspector.workspace"), menuBtn("spaces", n.id, n.spaces.map(spaceName).join(", "),
+        t("체크한 공간마다 이 대화가 보여요 (위치는 공간마다 따로, 맥락 연결은 하나). 옮기면 열린 터미널 탭도 같이 가요")))}
       ${row(t("세션"), `<span class="mono sel" style="font-size:11px" title="${esc(n.id)}">${esc(middle(n.id, 30))}</span>`, "trunc")}
     </div>
     <div class="acts"><button type="button" class="btn" data-act="term" data-id="${esc(n.id)}"
-      title="${esc(t("오른쪽 터미널에서 이 대화를 이어서 써요 (노드 더블클릭, ⌘↩)"))}">${esc(hasTab(n.id) ? t("터미널 탭으로 가기") : t("터미널에서 열기"))}</button></div>
+      title="${esc(t("오른쪽 터미널에서 이 대화를 이어서 써요 (노드 더블클릭, ⌘↩)").replace("⌘↩", mac ? "⌘↩" : "Ctrl+Enter"))}">${esc(hasTab(n.id) ? t("터미널 탭으로 가기") : t("터미널에서 열기"))}</button>
+      <button type="button" class="btn icon-btn" data-act="more" data-id="${esc(n.id)}" aria-haspopup="menu" aria-label="${esc(t("더 보기"))}" title="${esc(t("더 보기"))}">${icon("ellipsis")}</button></div>
     <hr>
-    ${linkList(t("받는 맥락"), "arrowDownLeft", t("이 대화로 들어오는 맥락이 없어요."), incoming)}
-    ${linkList(t("보내는 곳"), "arrowUpRight", t("이 대화의 맥락을 받는 곳이 없어요."), outgoing)}`;
+    ${linkList(n.id, "in", t("받는 맥락"), "arrowDownLeft", t("이 대화로 들어오는 맥락이 없어요."), incoming, others, t("받아올 대화 고르기…"))}
+    ${linkList(n.id, "out", t("보내는 곳"), "arrowUpRight", t("이 대화의 맥락을 받는 곳이 없어요."), outgoing, others, t("보낼 대화 고르기…"))}`;
   if (incoming.length) h += previewHTML(n);
   const agents = S.agents.get(n.id);
   if (agents?.length) h += `<hr>${agentList(t("부른 에이전트"), agents)}`;
   if (S.settings.experimental === "1" || n.writeLimited || n.writeStrict) h += `<hr>${scopeHTML(n)}`;
-  h += `<hr><div class="sec"><h2>${esc(t("요약"))}</h2>${summaryStatus(n)}`;
+  h += `<hr><div class="sec"><h2><span class="sp">${esc(t("요약"))}</span><button type="button" class="btn small" data-act="summarize" data-id="${esc(n.id)}"${busy ? " disabled" : ""}>${esc(t("지금 요약"))}</button></h2>${summaryStatus(n)}`;
   if (n.summaryError) h += `<div class="err sel">${esc(n.summaryError)}</div>`;
   if (n.delta) h += `<div class="delta"><div class="h">${esc(t("최근 변경"))}</div><div class="text sel">${esc(n.delta)}</div></div>`;
   h += n.summary ? `<div class="text sel">${esc(n.summary)}</div>`
     : `<div class="muted">${esc(t("아직 요약이 없어요. 이 대화의 맥락을 다른 대화로 보내면 자동으로 만들어져요."))}</div>`;
-  h += `</div></div>`;
+  h += `</div><hr><div><button type="button" class="btn danger" data-act="remove" data-id="${esc(n.id)}">${esc(n.spaces.some(x => x !== S.space) ? t("이 공간에서 빼기") : t("그래프에서 빼기"))}</button></div></div>`;
   return h;
 }
 
-function linkList(head, sym, empty, ids) {
+/** LinkList: who this card receives from (dir "in") or sends to ("out"), each with ×, and a checklist to add more */
+function linkList(id, dir, head, sym, empty, ids, others, addLabel) {
   let h = `<div class="sec"><h2>${icon(sym)}${esc(head)}</h2>`;
   if (!ids.length) h += `<div class="muted">${esc(empty)}</div>`;
   for (const m of ids) {
     const sp = otherSpaceName(m);
-    h += `<div class="row">${link(m)}${sp ? `<span class="pill" title="${esc(t("다른 작업 공간 «%@» 의 대화 — 누르면 그 공간으로 가요", sp))}">${esc(sp)}</span>` : ""}</div>`;
+    const [src, dst] = dir === "in" ? [m, id] : [id, m];
+    h += `<div class="row">${link(m)}${sp ? `<span class="pill" title="${esc(t("다른 작업 공간 «%@» 의 대화 — 누르면 그 공간으로 가요", sp))}">${esc(sp)}</span>` : ""}
+      <button type="button" class="x" data-act="unlink" data-src="${esc(src)}" data-dst="${esc(dst)}" aria-label="${esc(t("이 방향 연결 끊기"))}" title="${esc(t("이 방향 연결 끊기"))}">${icon("close")}</button></div>`;
   }
+  const open = picking?.id === id && picking.dir === dir;
+  h += `<div><button type="button" class="lnk add" data-act="pick" data-dir="${dir}" data-id="${esc(id)}" aria-expanded="${open}"${!others.length ? " disabled" : ""}>${esc(addLabel)}</button></div>`;
+  if (open) h += pickerHTML(head, new Set(ids), others, picking.q);
   return h + `</div>`;
+}
+
+/** LinkPicker: tick conversations to link them right away */
+function pickerHTML(head, chosen, all, q) {
+  const k = q.trim().toLowerCase();
+  const shown = all.filter(m => !k || title(m).toLowerCase().includes(k))
+    .sort((x, y) => (isHere(x) ? 0 : 1) - (isHere(y) ? 0 : 1) || title(x).localeCompare(title(y)));
+  let h = `<div class="picker" role="group" aria-label="${esc(head)}">
+    <input type="search" data-keep="pick" value="${esc(q)}" placeholder="${esc(t("검색"))}" aria-label="${esc(t("검색"))}" spellcheck="false" autocomplete="off">
+    <div class="plist">`;
+  for (const m of shown) {
+    const sp = otherSpaceName(m), where = (sp ? t("«%@» 공간 · ", sp) : "") + shortPath(node(m)?.cwd);
+    h += `<label class="prow"><input type="checkbox" data-other="${esc(m)}"${chosen.has(m) ? " checked" : ""}>
+      <span class="pb"><span class="pt">${esc(title(m))}</span><span class="ps" translate="no">${esc(where)}</span></span></label>`;
+  }
+  if (!shown.length) h += `<div class="muted">${esc(t("맞는 대화가 없어요"))}</div>`;
+  return h + `</div><div class="hint">${esc(t("체크한 대화가 바로 연결돼요"))}</div></div>`;
 }
 
 function summaryStatus(n) {
@@ -188,14 +270,19 @@ function edgeHTML(l) {
   const tail = t("메시지를 보낼 때마다 최신 요약이 들어가요 (처음엔 전체, 그 뒤엔 바뀐 부분만).");
   const explain = p.ab && p.ba ? t("두 대화가 서로의 맥락을 받아요. %@", tail)
     : p.ab ? t("«%@» 에서 «%@» 의 맥락을 받아요. %@", b, a, tail) : t("«%@» 에서 «%@» 의 맥락을 받아요. %@", a, b, tail);
-  const dir = p.ab && p.ba ? t("양방향 (서로 공유)") : p.ab ? `${oneLine(a, 18)} → ${oneLine(b, 18)}` : `${oneLine(b, 18)} → ${oneLine(a, 18)}`;
+  const dir = p.ab && p.ba ? "both" : p.ab ? "forward" : "backward";
   const reversed = S.links.find(x => x.src === l.dst && x.dst === l.src);
+  const radio = (v, text) => `<label><input type="radio" name="dir" value="${v}" data-a="${esc(p.a)}" data-b="${esc(p.b)}"${dir === v ? " checked" : ""}><span>${esc(text)}</span></label>`;
   return `<div class="insp" style="gap:14px">
     <h2 style="font-size:13px">${esc(t("맥락 흐름"))}</h2>
     <div class="sec" style="gap:4px">${link(l.src)}<span style="color:var(--accent);padding-left:2px" aria-label="${esc(t("맥락이 아래로 흐름"))}">${icon("arrowDown")}</span>${link(l.dst)}</div>
-    <div class="row" style="font-size:12px"><span class="muted">${esc(t("방향"))}</span><span>${esc(dir)}</span></div>
+    <div class="hint" style="margin:0">${esc(t("화살표 양끝의 동그라미를 끌어 다른 노드에 붙이면 보내는 쪽·받는 쪽을 바꿀 수 있어요."))}</div>
+    <fieldset class="dirs"><legend class="sr">${esc(t("방향"))}</legend>
+      ${radio("forward", `${oneLine(a, 18)} → ${oneLine(b, 18)}`)}${radio("backward", `${oneLine(b, 18)} → ${oneLine(a, 18)}`)}${radio("both", t("양방향 (서로 공유)"))}</fieldset>
     <div class="muted" style="font-size:12px">${esc(explain)}</div>
     <div class="sec"><div style="font-size:12px;font-weight:600">${esc(t("전달 상태"))}</div>${flowSteps(l)}${reversed ? flowSteps(reversed) : ""}</div>
+    <div class="acts"><button type="button" class="btn danger" data-act="cut" data-src="${esc(l.src)}" data-dst="${esc(l.dst)}">${esc(t("이 화살표 끊기"))}</button>
+      ${p.ab && p.ba ? `<button type="button" class="btn danger" data-act="cut-both" data-src="${esc(p.a)}" data-dst="${esc(p.b)}">${esc(t("양쪽 다 끊기"))}</button>` : ""}</div>
   </div>`;
 }
 

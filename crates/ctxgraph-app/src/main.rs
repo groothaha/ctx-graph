@@ -5,6 +5,8 @@
 //! read straight from graph.sqlite through the ctxgraph crate (the same code the hooks run), so nothing here
 //! can drift from what gets injected. Step 3 adds terminal tabs (term.rs); the graph itself is still read-only.
 
+mod edit;
+mod menu;
 mod setup;
 mod term;
 
@@ -83,6 +85,27 @@ fn rows(con: &Connection, sql: &str) -> ctxgraph::error::Res<Value> {
     Ok(Value::Array(db::query(con, sql, [])?.into_iter().map(Value::Object).collect()))
 }
 
+/// Model profiles with `ready`: usable now (GraphStore.isReady — the subscription always; an API provider
+/// needs its key in keys.json and a model name; a custom endpoint also a base URL)
+fn models_with_ready(con: &Connection) -> ctxgraph::error::Res<Value> {
+    let keys = ctxgraph::models::load_keys();
+    let custom_url = db::setting(con, "custom_base_url").unwrap_or_default();
+    let list = db::query(con, "SELECT id, name, provider, model, base_url FROM models ORDER BY sort, id", [])?;
+    Ok(Value::Array(
+        list.into_iter()
+            .map(|mut m| {
+                let get = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                let (prov, model, url) = (get("provider"), get("model"), get("base_url"));
+                let key = keys.get(&prov).and_then(Value::as_str).is_some_and(|k| !k.is_empty());
+                let ready = prov == "subscription"
+                    || (key && !model.is_empty() && (prov != "custom" || !url.is_empty() || !custom_url.is_empty()));
+                m.insert("ready".into(), json!(ready));
+                Value::Object(m)
+            })
+            .collect(),
+    ))
+}
+
 /// Everything the graph needs, read every 2 s (sessions are read separately, after each scan)
 #[tauri::command]
 async fn snapshot(app: tauri::State<'_, App>) -> Out<Value> {
@@ -138,7 +161,7 @@ fn snapshot_of(app: &App) -> Out<Value> {
                                  interrupted, started_at, last_at, mtime, path FROM agents ORDER BY started_at, agent_id")?,
             "places": places,
             "node_places": rows(con, "SELECT session_id, place_id FROM node_places")?,
-            "models": rows(con, "SELECT id, name FROM models ORDER BY sort, id")?,
+            "models": models_with_ready(con)?,
             "settings": settings,
             "activity": activity,
         }))
@@ -347,6 +370,7 @@ fn main() {
         return;
     }
     tauri::Builder::default()
+        .on_menu_event(menu::forward)
         .manage(state)
         .manage(term::Terms::default())
         .invoke_handler(tauri::generate_handler![
@@ -370,7 +394,12 @@ fn main() {
             setup::setup_status,
             setup::hooks_set,
             setup::usage,
-            setup::set_setting
+            setup::set_setting,
+            edit::edit,
+            edit::needs_summary,
+            edit::summarize,
+            edit::new_session_id,
+            menu::popup_menu
         ])
         .setup(|app| {
             use tauri::Manager;
