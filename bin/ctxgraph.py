@@ -29,6 +29,7 @@
   summarize-job <sid>          (내부용) 쿨다운·잠잠해질 때까지 기다렸다 요약
   models                       모델 프로필 목록 (JSON)
   launch-env <model_id>        그 모델로 Claude Code 를 띄울 env·인자 (JSON, 앱 터미널용)
+  sleep-candidates --hours H <sid>…   그중 오래 쉬어서 잠재워도 되는 대화 (JSON, 앱의 자동 잠재우기용)
   import-orc [--key]           ~/.config/openrouter/or.zsh 의 OR_MODELS 별칭을 프로필로 가져오기
                                (--key: ~/.config/openrouter/key 도 keys.json 으로 복사)
   test-model <model_id>        짧은 요청으로 모델·키 확인
@@ -694,6 +695,149 @@ def live_sessions() -> dict[str, dict]:
         return {}
 
 
+# ── 쉬는 대화 잠재우기 (앱 설정 '안 쓰는 대화 잠재우기') ─────────────────────
+# 앱이 열어 둔 Claude 는 대화마다 100MB 남짓을 쓴다. 오래 쉰 대화는 Claude 를 끝내 두고,
+# 탭을 고르면 --resume 으로 이어서 연다. 여기서는 '끝내도 되는지'만 판단한다.
+
+SLEEP_TAIL = 2 * 1024 * 1024                   # 마지막 메시지는 기록 파일 끝에서 찾는다
+SLEEP_SCHEDULE_TOOLS = ("ScheduleWakeup", "CronCreate")   # 프로세스 안에 예약이 걸리는 도구
+SLEEP_SCHEDULE_WINDOW = 7 * 86400              # 이 안에 예약을 건 대화는 재우지 않는다 (반복 예약은 7일이면 끝남)
+TOOL_SHELL_MARK = "shell-snapshots/snapshot-"  # Claude Code 의 Bash 도구 명령은 이 스냅숏을 source 하는 셸로 돈다
+
+
+def _iso_ts(s) -> float | None:
+    if not isinstance(s, str) or not s:
+        return None
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def last_message_at(path: Path) -> float | None:
+    """마지막 user/assistant 메시지 시각. 파일 수정 시각은 못 쓴다: Claude Code 는 대화가 쉬는 동안에도
+    시각 없는 메타데이터 줄을 계속 덧붙인다."""
+    try:
+        size = path.stat().st_size
+        with open(path, "rb") as f:
+            for start in ([max(0, size - SLEEP_TAIL), 0] if size > SLEEP_TAIL else [0]):
+                f.seek(start)
+                lines = f.read().splitlines()
+                if start:
+                    lines = lines[1:]          # 중간에서 잘린 첫 줄
+                for line in reversed(lines):
+                    if b'"timestamp"' not in line:
+                        continue
+                    try:
+                        o = json.loads(line)
+                    except ValueError:
+                        continue
+                    if o.get("type") in ("user", "assistant"):
+                        ts = _iso_ts(o.get("timestamp"))
+                        if ts:
+                            return ts
+    except OSError:
+        return None
+    return None
+
+
+def last_schedule_at(path: Path) -> float | None:
+    """예약 도구(ScheduleWakeup·CronCreate)를 마지막으로 부른 시각. 잠재울 후보에게만 (파일 전체를 읽음)."""
+    last = None
+    marks = [f'"name":"{t}"'.encode() for t in SLEEP_SCHEDULE_TOOLS]
+    try:
+        with open(path, "rb") as f:
+            for line in f:
+                if not any(m in line for m in marks):
+                    continue
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                content = (o.get("message") or {}).get("content") if isinstance(o.get("message"), dict) else None
+                if not isinstance(content, list):
+                    continue
+                if any(isinstance(c, dict) and c.get("type") == "tool_use" and c.get("name") in SLEEP_SCHEDULE_TOOLS
+                       for c in content):
+                    ts = _iso_ts(o.get("timestamp"))
+                    if ts and (last is None or ts > last):
+                        last = ts
+    except OSError:
+        return None
+    return last
+
+
+def tool_shells(pids: set[int]) -> dict[int, int]:
+    """pid 마다 그 아래에서 아직 도는 Claude 도구 명령(Bash·백그라운드 작업) 수"""
+    try:
+        out = subprocess.run(["/bin/ps", "-axo", "pid=,ppid=,command="], capture_output=True,
+                             text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {p: 1 for p in pids}            # 모르면 도는 걸로 (재우지 않음)
+    kids: dict[int, list[int]] = {}
+    cmd: dict[int, str] = {}
+    for line in out.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            pid, ppid = int(parts[0]), int(parts[1])
+            kids.setdefault(ppid, []).append(pid)
+            cmd[pid] = parts[2] if len(parts) > 2 else ""
+    res = {}
+    for root in pids:
+        n, stack = 0, list(kids.get(root, []))
+        while stack:
+            p = stack.pop()
+            if TOOL_SHELL_MARK in cmd.get(p, ""):
+                n += 1
+            stack.extend(kids.get(p, []))
+        res[root] = n
+    return res
+
+
+def sleep_candidates(sids: list[str], hours: float, now: float | None = None) -> dict:
+    """sids(앱에서 지금 안 보이는 Claude 탭) 중 잠재워도 되는 것.
+    조건: Claude 가 idle(작업 중·권한 대기 아님), 마지막 메시지(또는 재개)가 hours 전보다 오래됨,
+    그 아래 도는 도구 명령 없음, 최근 7일 안에 건 예약 없음. 하나라도 모르면 재우지 않는다."""
+    now = time.time() if now is None else now
+    limit = hours * 3600
+    live = live_sessions()
+    out = {"sleep": [], "skip": {}}
+    ready = []
+    for sid in sids:
+        s = live.get(sid)
+        if not s:
+            out["skip"][sid] = "not-live"
+            continue
+        if (s.get("status") or "idle") != "idle":
+            out["skip"][sid] = s.get("status") or "unknown"
+            continue
+        t = find_transcript(sid)
+        last = last_message_at(t) if t else None
+        started = s.get("startedAt")
+        if isinstance(started, (int, float)):
+            started = started / 1000 if started > 1e11 else float(started)   # ms → s
+            last = max(last or 0, started)
+        if not last:
+            out["skip"][sid] = "no-activity"
+            continue
+        if now - last < limit:
+            out["skip"][sid] = "recent"
+            continue
+        ready.append((sid, s, t))
+    shells = tool_shells({int(s["pid"]) for _, s, _ in ready if isinstance(s.get("pid"), int)})
+    for sid, s, t in ready:
+        if not isinstance(s.get("pid"), int) or shells.get(int(s["pid"]), 1):
+            out["skip"][sid] = "tool-running"
+            continue
+        sched = last_schedule_at(t) if t else None
+        if sched and now - sched < SLEEP_SCHEDULE_WINDOW:
+            out["skip"][sid] = "scheduled"
+            continue
+        out["sleep"].append(sid)
+    return out
+
+
 def scan(con) -> int:
     cached = {r["path"]: dict(r) for r in con.execute("SELECT * FROM sessions")}
     seen, changed = set(), 0
@@ -755,6 +899,9 @@ def summary_system() -> str:
 
 
 def claude_bin() -> str | None:
+    forced = os.environ.get("CTXGRAPH_CLAUDE")          # 시험 인스턴스: 가짜 claude
+    if forced:
+        return forced if os.access(forced, os.X_OK) else None
     path = os.pathsep.join([os.environ.get("PATH", ""), str(HOME / ".local" / "bin"),
                             "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"])
     return shutil.which("claude", path=path)
@@ -1822,6 +1969,22 @@ def main(argv: list[str]) -> int:
             print(uninstall_hooks(path))
         else:
             print(json.dumps(hooks_status(path), ensure_ascii=False))
+        return 0
+    if cmd == "sleep-candidates":
+        hours, sids, it = None, [], iter(args)
+        for a in it:
+            if a == "--hours":
+                hours = next(it, None)
+            else:
+                sids.append(a)
+        try:
+            h = float(hours) if hours is not None else 0.0
+        except ValueError:
+            h = 0.0
+        if h <= 0:
+            print("usage: ctxgraph.py sleep-candidates --hours H <sid>…", file=sys.stderr)
+            return 2
+        print(json.dumps(sleep_candidates(sids, h), ensure_ascii=False))
         return 0
     try:
         con = connect()

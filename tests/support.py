@@ -29,7 +29,8 @@ args = sys.argv[1:]
 if args[:1] == ["--version"]:
     print("2.1.99 (Claude Code)"); sys.exit(0)
 if args[:2] == ["agents", "--json"]:
-    print("[]"); sys.exit(0)
+    f = d / "agents.json"                      # 시험이 정한 '살아 있는 대화' 목록 (없으면 빈 목록)
+    print(f.read_text() if f.exists() else "[]"); sys.exit(0)
 prompt = sys.stdin.read() if "-p" in args else ""
 n_file = d / "count"
 n = int(n_file.read_text()) + 1 if n_file.exists() else 1

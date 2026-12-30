@@ -73,6 +73,20 @@ struct TerminalSettings: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
+            Section {
+                Picker("안 쓰는 대화 잠재우기", selection: Binding(
+                    get: { store.sleepHours },
+                    set: { store.setSetting("sleep_idle_hours", $0 > 0 ? String(Int($0)) : "0") })) {
+                    Text("끔").tag(0.0)
+                    ForEach([1.0, 3.0, 6.0, 12.0, 24.0], id: \.self) { h in
+                        Text("\(Int(h))시간 쉬면").tag(h)
+                    }
+                }
+            } footer: {
+                Text("열어 둔 대화마다 Claude 가 메모리를 100MB 남짓 써요. 켜면 마지막 메시지 뒤로 이 시간 동안 안 쓴 대화의 Claude 를 끝내 두고, 탭을 고르면 같은 대화를 이어서 열어요. 탭과 그래프는 그대로예요. 패널에 보이는 탭, 작업 중이거나 명령이 돌고 있는 대화, 예약(/loop 등)을 건 대화, '잠재우지 않기'로 고정한 탭은 건드리지 않아요.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
     }

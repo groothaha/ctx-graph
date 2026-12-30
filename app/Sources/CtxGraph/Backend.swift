@@ -233,6 +233,7 @@ struct SavedTabs: Codable {
         var unread: Bool? = nil       // 안 읽은 알림
         var note: String? = nil       // 마지막 알림 내용
         var space: String? = nil      // 작업 공간 (없으면 기본)
+        var awake: Bool? = nil        // 잠재우지 않기
     }
     var tabs: [Tab] = []
     var active: String?

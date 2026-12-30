@@ -27,6 +27,7 @@
 "%lld분" = "%lld min";
 "%lld시간" = "%lld h";
 "%lld시간 %lld분" = "%lld h %lld min";
+"%lld시간 쉬면" = "After %lld hours idle";
 "%lld일" = "%lld d";
 "%lld초" = "%lld s";
 "%lld턴" = "%lld turns";
@@ -135,6 +136,7 @@
 "꼬리(보내는 쪽): 다른 노드로 끌어 붙이기" = "Tail (sender): drag onto another node";
 "끄기 (훅 빼기)" = "Turn off (remove hooks)";
 "끌어서 그래프에 놓거나, 더블클릭하면 그래프에 추가돼요" = "Drag onto the graph, or double-click to add it";
+"끔" = "Off";
 "내용 보기" = "Show text";
 "노드 전부 보기" = "Show All Nodes";
 "노드 전부 보기 (⌥⌘0)" = "Show all nodes (⌥⌘0)";
@@ -273,6 +275,7 @@
 "셸 명령도 엄격하게 막기" = "Also block shell commands strictly";
 "셸에서 `ctxgraph notify 메시지` 로 직접 알릴 수 있어요 (예: 긴 작업 끝에 붙이기)." = "From a shell you can alert yourself with `ctxgraph notify message` (e.g. at the end of a long job).";
 "셸이 종료됐어요" = "The shell exited";
+"쉬는 동안 잠재워 둔 대화를 이어서 여는 중…" = "Resuming a conversation that was put to sleep…";
 "시험 중…" = "Testing…";
 "실패" = "failed";
 "실행 중인 프로그램이 있는 셸을 닫을까요?" = "Close a shell with running programs?";
@@ -287,6 +290,7 @@
 "아직 요약이 없어요" = "no summary yet";
 "아직 요약이 없어요. 이 대화의 맥락을 다른 대화로 보내면 자동으로 만들어져요." = "No summary yet. It's created automatically once this conversation sends context to another.";
 "아직 폴더가 없어요" = "No folders yet";
+"안 쓰는 대화 잠재우기" = "Put idle conversations to sleep";
 "안 읽은 알림 %lld개" = "%lld unread alerts";
 "알림" = "Alerts";
 "알림 %lld개" = "%lld alerts";
@@ -311,6 +315,7 @@
 "열려 있음 (대기)" = "Open (idle)";
 "열린 터미널 없음" = "No open terminals";
 "열린 터미널에도 바로 적용돼요. ⌘+ / ⌘− 로도 글자 크기를 바꿀 수 있어요. D2Coding © NAVER Corp., SIL Open Font License 1.1." = "Applies to open terminals right away. ⌘+ / ⌘− also change the size. D2Coding © NAVER Corp., SIL Open Font License 1.1.";
+"열어 둔 대화마다 Claude 가 메모리를 100MB 남짓 써요. 켜면 마지막 메시지 뒤로 이 시간 동안 안 쓴 대화의 Claude 를 끝내 두고, 탭을 고르면 같은 대화를 이어서 열어요. 탭과 그래프는 그대로예요. 패널에 보이는 탭, 작업 중이거나 명령이 돌고 있는 대화, 예약(/loop 등)을 건 대화, '잠재우지 않기'로 고정한 탭은 건드리지 않아요." = "Each open conversation keeps a Claude process that uses roughly 100MB of memory. When this is on, CtxGraph ends Claude in conversations with no new message for this long; select the tab and the same conversation resumes. Tabs and the graph stay as they are. Tabs shown in a pane, conversations that are working or running a command, conversations with a schedule (/loop and similar) and tabs marked Keep Awake are left alone.";
 "예: 앱 개발, 퀀트 연구" = "e.g. App dev, Research";
 "예전 경로를 가리켜요" = "Points to an old path";
 "오늘" = "Today";
@@ -405,6 +410,7 @@
 "작업 폴더를 고르지 않았어요" = "No work folder chosen";
 "작은 모델 (haiku 자리)" = "Small model (haiku slot)";
 "작은 모델 (선택)" = "Small model (optional)";
+"잠재우지 않기" = "Keep Awake";
 "저장" = "Save";
 "저장됨" = "Saved";
 "저장됨 — 바꾸려면 새 키 입력" = "Saved — enter a new key to replace it";

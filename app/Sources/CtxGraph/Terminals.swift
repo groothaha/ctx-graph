@@ -33,6 +33,8 @@ final class TermTab: ObservableObject, Identifiable {
     @Published var osTitle: String?         // 셸이 OSC 로 알려 준 제목
     @Published var unread = false           // 안 본 알림 (파란 테두리)
     @Published var lastNote: String?        // 마지막 알림 내용 (세로 탭에 표시)
+    @Published var keepAwake = false        // '잠재우지 않기' (안 쓰는 대화 잠재우기에서 뺌)
+    @Published var slept = false            // 오래 쉬어서 앱이 Claude 를 끝내 둔 탭 (dormant). 고르면 바로 이어서 연다
     var view: CtxTerminalView?
 
     var isShell: Bool { kind == .shell }
@@ -597,10 +599,71 @@ final class TerminalManager: NSObject, ObservableObject {
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
             }
         }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: min(60_000_000_000, Self.sleepCheckEvery))   // 켜자마자는 말고 1분 뒤부터
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.sleepIdle()
+                try? await Task.sleep(nanoseconds: Self.sleepCheckEvery)
+            }
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.markSeen(self?.activeID) }
         }
         if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
+    }
+
+    // MARK: 안 쓰는 대화 잠재우기
+
+    /// 확인 주기 (시험: CTXGRAPH_SLEEP_CHECK 초)
+    private static let sleepCheckEvery: UInt64 = {
+        let s = Double(ProcessInfo.processInfo.environment["CTXGRAPH_SLEEP_CHECK"] ?? "") ?? 300
+        return UInt64(max(1, s) * 1_000_000_000)
+    }()
+
+    /// 설정한 시간보다 오래 쉰 Claude 탭은 Claude 를 끝내 메모리를 돌려받는다. 탭·노드는 그대로이고 고르면 이어서 연다.
+    /// 패널에 올라 있는 탭·'잠재우지 않기' 탭은 건드리지 않고, 나머지 판단(작업 중·도는 명령·예약)은 백엔드가 한다.
+    func sleepIdle() async {
+        guard let hours = store?.sleepHours, hours > 0 else { return }
+        let ids = tabs.filter(canSleep).map(\.id)
+        guard !ids.isEmpty else { return }
+        let r = await Python.run(["sleep-candidates", "--hours", String(hours)] + ids)
+        guard r.status == 0,
+              let line = r.output.split(separator: "\n").last(where: { $0.hasPrefix("{") }),
+              let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+              let sleep = obj["sleep"] as? [String] else {
+            dbg("sleepIdle: backend \(r.status) \(Fmt.oneLine(r.output, 160))")
+            return
+        }
+        for id in sleep { putToSleep(id) }
+    }
+
+    private func canSleep(_ t: TermTab) -> Bool {
+        !t.isShell && t.state == .running && !t.keepAwake && !paneTabs.values.contains(t.id)
+    }
+
+    private func putToSleep(_ id: String) {
+        guard let tab = tab(id), canSleep(tab) else { return }      // 확인하는 사이 열었으면 그대로
+        dbg("sleep \(id.prefix(8))")
+        stopRelay(tab.view)
+        tab.view?.removeFromSuperview()
+        tab.view = nil
+        killHolder(id)
+        tab.slept = true
+        tab.state = .dormant
+        objectWillChange.send()
+    }
+
+    /// 잠재운 탭을 보이면 바로 이어서 연다 (재부팅 등으로 꺼진 탭은 카드에서 직접 누른다)
+    func wake(_ id: String) {
+        guard let tab = tab(id), tab.slept, tab.state == .dormant else { return }
+        tab.slept = false
+        restart(id)
+    }
+
+    func setKeepAwake(_ id: String, _ on: Bool) {
+        tab(id)?.keepAwake = on
+        save()
     }
 
     /// 시험 전용 (CTXGRAPH_TEST_EVENTS): dataDir/snap-request 에 적힌 경로로 창을 PNG 로 (창이 화면 밖이어도)
@@ -757,6 +820,7 @@ final class TerminalManager: NSObject, ObservableObject {
         old.view = nil
         fresh.customTitle = old.customTitle
         fresh.space = old.space
+        fresh.keepAwake = old.keepAwake
         let k = killHolder(old.id)
         if let i = tabs.firstIndex(where: { $0.id == old.id }) { tabs[i] = fresh }
         show(fresh.id)
@@ -1003,6 +1067,7 @@ final class TerminalManager: NSObject, ObservableObject {
             tab.customTitle = t.title
             tab.unread = t.unread ?? false
             tab.lastNote = t.note
+            tab.keepAwake = t.awake ?? false
             restoredTabs.append(tab)
             tabs.append(tab)
         }
@@ -1082,8 +1147,10 @@ final class TerminalManager: NSObject, ObservableObject {
                 case "show": if let t = tabs.first(where: { $0.id.hasPrefix(arg) }) { show(t.id) }
                 case "close": if let id = arg.isEmpty ? activeID : tabs.first(where: { $0.id.hasPrefix(arg) })?.id { close(id, force: true) }
                 case "closepane": closePane()
+                case "keepawake": if let t = tabs.first(where: { $0.id.hasPrefix(arg) }) { setKeepAwake(t.id, true) }
+                case "sleepnow": await sleepIdle()      // 시험: 잠재우기 확인을 바로 한 번
                 case "where":   // 시험: 탭마다 뷰가 창에 붙어 있는지
-                    let lines = tabs.map { t in "\(t.id.prefix(10)) space=\(t.space) pane=\(pane(of: t.id) ?? "-") win=\(t.view?.window != nil) super=\(t.view?.superview != nil) unread=\(t.unread) state=\(t.state)" }
+                    let lines = tabs.map { t in "\(t.id.prefix(10)) space=\(t.space) pane=\(pane(of: t.id) ?? "-") win=\(t.view?.window != nil) super=\(t.view?.superview != nil) unread=\(t.unread) state=\(t.state) slept=\(t.slept) awake=\(t.keepAwake)" }
                     let sp = "space=\(space) visible=\(paneVisible) stash=\(stash.keys.sorted()) graph=\(store?.nodes.map { String($0.id.prefix(8)) } ?? [])"
                     try? (lines.joined(separator: "\n") + "\nlayout=\(layout.key)\n\(sp)\n").write(toFile: arg, atomically: true, encoding: .utf8)
                 case "newspace": store?.createSpace(arg)
@@ -1260,7 +1327,8 @@ final class TerminalManager: NSObject, ObservableObject {
         s.tabs = tabs.map { .init(id: $0.id, cwd: $0.cwd, isNew: $0.isNew, model: $0.modelID,
                                   kind: $0.kind.rawValue, title: $0.customTitle,
                                   unread: $0.unread ? true : nil, note: $0.lastNote,
-                                  space: $0.space == Space.main ? nil : $0.space) }
+                                  space: $0.space == Space.main ? nil : $0.space,
+                                  awake: $0.keepAwake ? true : nil) }
         s.active = activeID
         s.pane = paneVisible
         s.width = viewSize.width

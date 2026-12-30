@@ -43,6 +43,8 @@ final class GraphStore: ObservableObject {
     var experimental: Bool { settings["experimental"] == "1" }
     /// 앱 터미널에서 Claude 를 권한 확인 없이 (--dangerously-skip-permissions). 기본은 꺼짐 — 설정 → 터미널
     var skipPermissions: Bool { settings["skip_permissions"] == "1" }
+    /// 안 쓰는 대화 잠재우기: 마지막 메시지 후 이만큼(시간) 쉬면 Claude 를 끝내 둔다. 0 = 끔
+    var sleepHours: Double { Double(settings["sleep_idle_hours"] ?? "") ?? 0 }
     @Published private(set) var models: [ModelProfile] = []
     @Published private(set) var settings: [String: String] = [:]
     @Published private(set) var keyStatus: [String: Bool] = [:]

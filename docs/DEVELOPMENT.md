@@ -112,6 +112,8 @@ Quit test instances by PID, not by name. Terminal tabs opened in a test instance
 | `CTXGRAPH_HOME` | data folder (the app and `ctxgraph.py` both honor it) |
 | `HOME`, `CLAUDE_CONFIG_DIR` | where transcripts are scanned / which `settings.json` the hooks go into |
 | `CTXGRAPH_BIN`, `CTXGRAPH_PYTHON` | script folder / Python to use |
+| `CTXGRAPH_CLAUDE` | `claude` the backend runs (`agents --json`, summaries); the terminal uses `$HOME/.local/bin/claude` first |
+| `CTXGRAPH_SLEEP_CHECK=2` | check idle conversations every 2 s instead of 5 min (first check after the same delay, at most 60 s) |
 | `CTXGRAPH_OFFSCREEN=1` | put the window off screen (use `snap`, not screencapture) |
 | `CTXGRAPH_WINDOW_SIZE=1100x680` | content size of the main window (with `OFFSCREEN`) |
 | `CTXGRAPH_TEST_EVENTS=1` | accept mouse events posted to the PID (`CGEvent.postToPid`) and `<data>/snap-request` |

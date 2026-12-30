@@ -313,6 +313,8 @@ struct TabDot: View {
                     Circle().fill(Ink.flow).frame(width: 7, height: 7)
                 case .running:
                     Circle().strokeBorder(Color.secondary.opacity(0.7), lineWidth: 1.2).frame(width: 7, height: 7)
+                case .dormant where tab.slept:
+                    Image(systemName: "moon.fill").font(.system(size: 7)).foregroundStyle(.secondary)
                 case .exited, .dormant:
                     Circle().fill(Color.secondary.opacity(0.35)).frame(width: 6, height: 6)
                 case .failed:
@@ -402,6 +404,9 @@ struct TabMenu: View {
         }
         if tab?.unread == true {
             Button("읽음으로 표시") { terms.markRead(id) }
+        }
+        if let tab, !tab.isShell, store.sleepHours > 0 {
+            Toggle("잠재우지 않기", isOn: Binding(get: { tab.keepAwake }, set: { terms.setKeepAwake(id, $0) }))
         }
         Divider()
         if let s = tab?.state, s == .dormant || (s != .running && s != .checking && s != .launching) {
@@ -639,6 +644,11 @@ struct TabBody: View {
                 FailedCard(id: tab.id, message: msg)
             case .elsewhere(_, let tty, let busy):
                 ElsewhereCard(id: tab.id, tty: tty, busy: busy)
+            case .dormant where tab.slept:
+                Spacer()
+                ProgressView("쉬는 동안 잠재워 둔 대화를 이어서 여는 중…").controlSize(.small)
+                    .task { terms.wake(tab.id) }
+                Spacer()
             case .dormant:
                 DormantCard(id: tab.id, shell: tab.isShell)
             case .running, .exited:

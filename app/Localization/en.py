@@ -481,6 +481,13 @@ EN = {
 "%lld pt": "%lld pt",
 "열린 터미널에도 바로 적용돼요. ⌘+ / ⌘− 로도 글자 크기를 바꿀 수 있어요. D2Coding © NAVER Corp., SIL Open Font License 1.1.": "Applies to open terminals right away. ⌘+ / ⌘− also change the size. D2Coding © NAVER Corp., SIL Open Font License 1.1.",
 "Claude 를 권한 확인 없이 실행 (--dangerously-skip-permissions)": "Run Claude without permission prompts (--dangerously-skip-permissions)",
+"안 쓰는 대화 잠재우기": "Put idle conversations to sleep",
+"%lld시간 쉬면": "After %lld hours idle",
+"끔": "Off",
+"열어 둔 대화마다 Claude 가 메모리를 100MB 남짓 써요. 켜면 마지막 메시지 뒤로 이 시간 동안 안 쓴 대화의 Claude 를 끝내 두고, 탭을 고르면 같은 대화를 이어서 열어요. 탭과 그래프는 그대로예요. 패널에 보이는 탭, 작업 중이거나 명령이 돌고 있는 대화, 예약(/loop 등)을 건 대화, '잠재우지 않기'로 고정한 탭은 건드리지 않아요.":
+    "Each open conversation keeps a Claude process that uses roughly 100MB of memory. When this is on, CtxGraph ends Claude in conversations with no new message for this long; select the tab and the same conversation resumes. Tabs and the graph stay as they are. Tabs shown in a pane, conversations that are working or running a command, conversations with a schedule (/loop and similar) and tabs marked Keep Awake are left alone.",
+"잠재우지 않기": "Keep Awake",
+"쉬는 동안 잠재워 둔 대화를 이어서 여는 중…": "Resuming a conversation that was put to sleep…",
 "켜면 앱 터미널의 Claude 가 파일 수정·명령 실행을 묻지 않고 바로 해요. 믿을 수 있는 폴더에서만 켜세요. 새로 여는 대화부터 적용돼요.": "When on, Claude in the app's terminals edits files and runs commands without asking. Only turn this on for folders you trust. Applies to conversations opened from now on.",
 }
 
@@ -511,4 +518,5 @@ PLURALS = {
         "It's also removed from the %lld conversation that chose it. It keeps only its other work folders.",
         "It's also removed from the %lld conversations that chose it. They keep only their other work folders."),
     "연결된 %lld개 같이 옮기기": ("Move %lld Linked Together", "Move %lld Linked Together"),
+    "%lld시간 쉬면": ("After %lld hour idle", "After %lld hours idle"),
 }
