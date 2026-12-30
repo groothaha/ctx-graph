@@ -1,0 +1,28 @@
+[package]
+name = "ctxgraph-app"
+version = "0.1.1"
+edition = "2024"
+rust-version = "1.92"
+description = "CtxGraph for macOS, Linux and Windows (Tauri) — read-only graph view, step 2"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "ctxgraph-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+ctxgraph = { path = "../ctxgraph" }
+tauri = { version = "2.13", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

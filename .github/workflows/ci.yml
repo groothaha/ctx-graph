@@ -61,6 +61,62 @@ jobs:
           export CTXGRAPH_BIN="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/$EXE"
           cd tests && python -m unittest discover -s . -t . -v
 
+  cross:
+    # 모든 OS 판 앱(crates/ctxgraph-app, Tauri, 지금은 보기 전용): 빌드하고, 데모 그래프를 창 없이 읽어 본다
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo --version
+      - name: Linux packages (WebKitGTK)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
+      - name: Translations
+        run: |
+          # ui/js/en.js 는 app/Localization/en.py 에서 만든다: 표가 바뀌었는데 다시 안 만들었거나, 화면 글에 영어가 없으면 실패
+          python crates/ctxgraph-app/tools/export_i18n.py
+          git diff --exit-code -- crates/ctxgraph-app/ui/js/en.js
+          python crates/ctxgraph-app/tools/check_i18n.py
+      - name: Build
+        run: |
+          (cd crates/ctxgraph && cargo build --release --locked)
+          (cd crates/ctxgraph-app && cargo build --release --locked)
+      - name: Read the demo graph (no window)
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          export CTXGRAPH_BIN="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/ctxgraph$EXT"
+          D="$RUNNER_TEMP/demo"
+          python tools/demo_graph.py "$D" --lang ko
+          HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" \
+            "crates/ctxgraph-app/target/release/ctxgraph-app$EXT" --dump "$D/dump.json"
+          python - "$D/dump.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1], encoding="utf-8"))
+          s = d["snapshot"]
+          got = (len(s["nodes"]), len(s["links"]), len(s["spaces"]), len(d["sessions"]), len(d["previews"]), d["env"]["lang"])
+          print("nodes, links, spaces, sessions, previews, lang =", got)
+          assert got == (5, 3, 2, 7, 2, "ko"), got
+          assert sum(a["has_new"] for a in s["activity"].values()) == 0, s["activity"]
+          PY
+
   app:
     # 기본 Xcode(macos-15) 와 가장 새 Xcode(macos-26) 둘 다로 빌드 — 새 SDK·Swift 에서 깨지는 걸 먼저 알게
     strategy:

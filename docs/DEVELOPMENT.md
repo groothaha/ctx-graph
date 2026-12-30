@@ -14,6 +14,7 @@ Code comments are mostly Korean; this document and the user-facing docs are in E
 | `bin/ctxpty.py` | terminal holder: keeps each tab's process alive across app restarts |
 | `bin/ctx-skill*.md` | the `/ctx` skill templates |
 | `crates/ctxgraph/` | the same backend in Rust (`ctxgraph` binary): same commands, database and output as `ctxgraph.py`, for macOS, Linux and Windows. The Mac app still runs `ctxgraph.py`; this is step 1 of the cross-platform app |
+| `crates/ctxgraph-app/` | the cross-platform app (Tauri 2, step 2: read-only). `src/main.rs` reads the graph through the `ctxgraph` crate; `ui/` is plain HTML/CSS/ES modules (no Node): `store.js` (GraphStore + Flow), `route.js` (Traces: pins, right-angle routes, chevrons), `canvas.js` (grid, cards, ghosts, agent stacks, pan/zoom), `sidebar.js`, `inspector.js`, `en.js` (generated). `tools/` exports and checks translations |
 | `tests/` | backend tests (unittest, standard library only) |
 | `tools/` | `demo_graph.py` (made-up demo data), `compose_demo.py` (README GIF) |
 | `packaging/` | Homebrew cask |
@@ -100,7 +101,7 @@ cd ../../tests && CTXGRAPH_BIN=$PWD/../crates/ctxgraph/target/release/ctxgraph p
 
 Three tests load `ctxgraph.py` as a module and are skipped in that mode; one (a running tool shell keeps a conversation awake) is skipped on Windows.
 
-CI (`.github/workflows/ci.yml`) runs them on macOS with the system `python3` (3.9) and a current Python, runs them against the Rust binary on macOS, Linux and Windows, builds the app, and checks for missing translations.
+CI (`.github/workflows/ci.yml`) runs them on macOS with the system `python3` (3.9) and a current Python, runs them against the Rust binary on macOS, Linux and Windows, builds the Mac app and the cross-platform app (all three OSes), and checks for missing translations.
 
 ## Running a test instance
 
@@ -151,6 +152,28 @@ python3 tools/compose_demo.py /tmp/rec docs/media/demo --lang en     # adds curs
 ```
 
 The hover coordinates depend on the layout; find a point on the line in a snapshot first.
+
+## The cross-platform app (crates/ctxgraph-app)
+
+Step 2 of the plan: the same graph, inspector, workspaces and search as the Mac app, read-only: nothing you click writes to the database. The only writes are the 30-second rescan (the same `ctxgraph scan` the Mac app runs) and creating or migrating `graph.sqlite` on first open, like `ctxgraph init`. Look and rules follow the Swift code file by file, so when you change how the Mac app draws or words something, change the matching JS module too.
+
+```sh
+cd crates/ctxgraph-app && cargo build --release      # Rust 1.92+; Linux also needs libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
+./target/release/ctxgraph-app                        # opens the window on your real graph (read-only)
+```
+
+The UI is embedded at build time, so rebuild after editing `ui/`. To try it on made-up data, point it at `tools/demo_graph.py` output with `HOME=<dir>/home CTXGRAPH_HOME=<dir>/data CLAUDE_CONFIG_DIR=<dir>/home/.claude`.
+
+Screen checks without a window:
+
+- `ctxgraph-app --dump <file>` writes everything the window would load (snapshot, sessions, previews, agent details) as JSON. CI runs it on the demo graph on all three OSes.
+- `CTXGRAPH_OFFSCREEN=1 CTXGRAPH_TEST_DUMP=<file>` runs the real app with the window never shown; the page writes what it drew (sidebar text, cards, tags, path and pin counts) and the app quits.
+- Same start-up switches as the Mac app: `CTXGRAPH_SELECT=<id prefix>`, `CTXGRAPH_SELECT_EDGE=<src>,<dst>`, `CTXGRAPH_SELECT_AGENT=<prefix>`, `CTXGRAPH_EXPAND_AGENTS=1`, `CTXGRAPH_WINDOW_SIZE=1280x800`.
+- Browser preview: serve `ui/` with the dump saved as `mock.json` next to `index.html` (or `?mock=<file>`); without `window.__TAURI__` the page reads that file instead of calling Rust.
+
+Language: `CTXGRAPH_LANG`, else `settings.lang` (what the Mac app chose), else the OS language. The app never sets `CTXGRAPH_LANG` itself, because the backend stores that value in the shared `settings.lang`.
+
+Translations come from the Mac app's table: `python3 crates/ctxgraph-app/tools/export_i18n.py` writes `ui/js/en.js` from `app/Localization/en.py` plus `tools/app_en.py` (strings only this app uses), and `tools/check_i18n.py` fails if a `t("…")` key in `ui/js` has no English. CI runs both.
 
 ## Localization
 
