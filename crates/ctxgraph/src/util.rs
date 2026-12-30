@@ -352,6 +352,63 @@ pub fn realpath(p: &str) -> String {
     }
 }
 
+/// `shlex.split` (POSIX mode) for one command line: quotes, backslash escapes outside single quotes.
+/// None when a quote is left open.
+pub fn shell_split(s: &str) -> Option<Vec<String>> {
+    let (mut out, mut cur, mut have) = (Vec::new(), String::new(), false);
+    let mut it = s.chars();
+    while let Some(c) = it.next() {
+        match c {
+            '\'' => {
+                have = true;
+                loop {
+                    match it.next()? {
+                        '\'' => break,
+                        x => cur.push(x),
+                    }
+                }
+            }
+            '"' => {
+                have = true;
+                loop {
+                    match it.next()? {
+                        '"' => break,
+                        // inside double quotes a backslash escapes only " and \ (others stay, e.g. C:\x)
+                        '\\' => match it.next()? {
+                            x @ ('"' | '\\') => cur.push(x),
+                            x => {
+                                cur.push('\\');
+                                cur.push(x);
+                            }
+                        },
+                        x => cur.push(x),
+                    }
+                }
+            }
+            '\\' => {
+                have = true;
+                if let Some(x) = it.next() {
+                    cur.push(x);
+                }
+            }
+            c if c.is_whitespace() => {
+                if have {
+                    out.push(std::mem::take(&mut cur));
+                    have = false;
+                }
+            }
+            c => {
+                have = true;
+                cur.push(c);
+            }
+        }
+    }
+    if have {
+        out.push(cur);
+    }
+    Some(out)
+}
+
 /// `shlex.quote` on Unix; double quotes on Windows
 pub fn shell_quote(s: &str) -> String {
     if s.is_empty() {
@@ -407,6 +464,24 @@ pub fn which(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_split_matches_shlex() {
+        // the same cases checked against Python's shlex.split
+        let cases: [(&str, &[&str]); 7] = [
+            ("/a/ctxgraph hook", &["/a/ctxgraph", "hook"]),
+            ("'/a b/ctxgraph' hook", &["/a b/ctxgraph", "hook"]),
+            (r#""C:/Program Files/CtxGraph/ctxgraph.exe" hook"#, &["C:/Program Files/CtxGraph/ctxgraph.exe", "hook"]),
+            (r"'C:\Users\a\ctxgraph' hook", &[r"C:\Users\a\ctxgraph", "hook"]),
+            (r#""a\"b\\c\d" x"#, &[r#"a"b\c\d"#, "x"]),
+            (r"a\ b  ''  c", &["a b", "", "c"]),
+            ("'it'\"'\"'s' hook", &["it's", "hook"]),
+        ];
+        for (input, want) in cases {
+            assert_eq!(shell_split(input).unwrap(), want, "{input}");
+        }
+        assert_eq!(shell_split("'open"), None);
+    }
 
     #[test]
     fn strings() {

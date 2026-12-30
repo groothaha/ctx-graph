@@ -159,7 +159,10 @@ pub fn hooks_status(path: &Path) -> Map<String, Value> {
             .filter(our_hook)
             .collect();
         have.push(!found.is_empty());
-        if found.iter().any(|h| h.get("command").and_then(Value::as_str) != Some(command.as_str())) {
+        if found.iter().any(|h| {
+            let c = h.get("command").and_then(Value::as_str).unwrap_or("");
+            c != command && !other_cli_hook(c)
+        }) {
             stale = true;
         }
     }
@@ -167,6 +170,18 @@ pub fn hooks_status(path: &Path) -> Map<String, Value> {
     out.insert("installed".into(), json!(have.iter().all(|h| *h)));
     out.insert("partial".into(), json!(have.iter().any(|h| *h) && !have.iter().all(|h| *h)));
     out
+}
+
+/// A hook for another copy of the `ctxgraph` program that is still there (the other-OS app, or this CLI
+/// somewhere else): it reads the same data, so context flows and there is nothing to fix. Same rule as
+/// `_rust_hook` in ctxgraph.py.
+fn other_cli_hook(cmd: &str) -> bool {
+    let Some(argv) = util::shell_split(cmd) else { return false };
+    if argv.len() != 2 || argv[1] != "hook" {
+        return false;
+    }
+    let p = Path::new(&argv[0]);
+    matches!(p.file_name().and_then(|n| n.to_str()), Some("ctxgraph" | "ctxgraph.exe")) && p.is_file() && util::is_executable(p)
 }
 
 fn read_failed(e: &str) -> String {
