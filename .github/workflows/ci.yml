@@ -26,6 +26,41 @@ jobs:
           $PY --version
           cd tests && $PY -m unittest discover -s . -t . -v
 
+  core:
+    # Rust 판 백엔드(crates/ctxgraph): 파이썬 판과 같은 시험을 맥·리눅스·Windows 에서 바이너리에 돌린다
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo --version
+      - name: Build
+        working-directory: crates/ctxgraph
+        run: cargo build --release --locked
+      - name: Unit tests
+        working-directory: crates/ctxgraph
+        run: cargo test --release --locked
+      - name: Tests (the backend suite, against the binary)
+        run: |
+          EXE=ctxgraph; [ "$RUNNER_OS" = Windows ] && EXE=ctxgraph.exe
+          export CTXGRAPH_BIN="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/$EXE"
+          cd tests && python -m unittest discover -s . -t . -v
+
   app:
     # 기본 Xcode(macos-15) 와 가장 새 Xcode(macos-26) 둘 다로 빌드 — 새 SDK·Swift 에서 깨지는 걸 먼저 알게
     strategy:

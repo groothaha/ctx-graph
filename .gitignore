@@ -1,5 +1,6 @@
 # 빌드
 app/.build/
+crates/*/target/
 *.app
 # 파이썬
 __pycache__/

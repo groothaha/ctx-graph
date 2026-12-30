@@ -13,6 +13,7 @@ Code comments are mostly Korean; this document and the user-facing docs are in E
 | `bin/ctxgraph.py` | hooks, summaries, scanning, CLI — standard library only, Python 3.9+ |
 | `bin/ctxpty.py` | terminal holder: keeps each tab's process alive across app restarts |
 | `bin/ctx-skill*.md` | the `/ctx` skill templates |
+| `crates/ctxgraph/` | the same backend in Rust (`ctxgraph` binary): same commands, database and output as `ctxgraph.py`, for macOS, Linux and Windows. The Mac app still runs `ctxgraph.py`; this is step 1 of the cross-platform app |
 | `tests/` | backend tests (unittest, standard library only) |
 | `tools/` | `demo_graph.py` (made-up demo data), `compose_demo.py` (README GIF) |
 | `packaging/` | Homebrew cask |
@@ -90,7 +91,16 @@ cd tests && python3 -m unittest discover -s . -t .
 
 Each test gets a sandbox: a temporary `HOME`, a copy of the scripts, and a fake `claude` that answers summary requests with canned `<summary>` / `<delta>` and records its arguments. Your real `~/.claude`, graph and Claude login are never touched. The tests cover the injected text (golden files in `tests/golden/` — regenerate with `UPDATE_GOLDEN=1` and review the diff), preview == hook output, versions/deltas/unlinking/resume, summary scheduling, the hook installer (including paths with spaces), the schema and migrations, languages and the CLI.
 
-CI (`.github/workflows/ci.yml`) runs them on macOS with the system `python3` (3.9) and a current Python, builds the app, and checks for missing translations.
+The same suite runs against the Rust binary when `CTXGRAPH_BIN` points at it:
+
+```sh
+cd crates/ctxgraph && cargo build --release && cargo test --release
+cd ../../tests && CTXGRAPH_BIN=$PWD/../crates/ctxgraph/target/release/ctxgraph python3 -m unittest discover -s . -t .
+```
+
+Three tests load `ctxgraph.py` as a module and are skipped in that mode; one (a running tool shell keeps a conversation awake) is skipped on Windows.
+
+CI (`.github/workflows/ci.yml`) runs them on macOS with the system `python3` (3.9) and a current Python, runs them against the Rust binary on macOS, Linux and Windows, builds the app, and checks for missing translations.
 
 ## Running a test instance
 

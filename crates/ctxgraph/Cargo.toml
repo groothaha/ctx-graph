@@ -1,0 +1,27 @@
+[package]
+name = "ctxgraph"
+version = "0.1.1"
+edition = "2024"
+rust-version = "1.89"   # File::lock
+description = "CtxGraph backend: Claude Code hooks, summaries, scanning and CLI"
+license = "MIT"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+crc32fast = "1.5.6"
+memchr = "2.8.4"
+minreq = { version = "3.0.0", features = ["https-rustls"] }
+regex = "1.13.2"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+
+[target."cfg(unix)".dependencies]
+libc = "0.2.192"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
