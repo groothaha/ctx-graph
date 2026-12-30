@@ -164,6 +164,7 @@ async function runSteps(spec, dump) {
     else if (cmd === "type") { const id = active[S.space]; if (id) invoke("term_input", { id, data: arg + "\r" }); }
     else if (cmd === "close" || cmd === "close!") { const id = active[S.space]; if (id) await close(id, cmd === "close!"); }
     else if (cmd === "click") el.root.querySelector(`.tover [data-act="${arg}"]`)?.click();
+    else if (cmd === "press") document.querySelector(arg)?.click();
     else if (cmd === "dump") { await sleep(400); dump(); }
   }
 }

@@ -20,6 +20,7 @@ export const EN = {
 "%@ 들어감": "delivered %@",
 "%@ 로 여는 중…": "Opening with %@…",
 "%@ 만듦": "made %@",
+"%@ 명령을 찾지 못했어요 — 앱과 같은 폴더에 있어야 해요": "Couldn't find the %@ program — it belongs in the same folder as the app",
 "%@ 받음": "received %@",
 "%@ 차": "%@ behind",
 "%@자": "%@ characters",
@@ -48,6 +49,7 @@ export const EN = {
 "Claude (구독 · 기본 모델)": "Claude (subscription · default model)",
 "Claude (구독) 로 열기": "Open with Claude (subscription)",
 "Claude Code 로그인(구독)으로 실행해요. 키가 필요 없어요.": "Runs with your Claude Code login (subscription). No key needed.",
+"Claude Code 에서 /ctx 를 입력하면 지금 대화가 그래프에 들어가요. 다른 대화와 이어 달라고 하면 화살표가 생겨요. 카드를 더블클릭하면 오른쪽 터미널에서 이어서 써요.": "Type /ctx in Claude Code to add that conversation to the graph, then ask it to link another one and an arrow appears. Double-click a card to keep working in the terminal on the right.",
 "Claude Code 의 haiku·서브에이전트 자리에 쓰는 모델": "Model used for Claude Code's haiku and subagent slots",
 "Claude Code 의 이름: %@": "Name in Claude Code: %@",
 "Claude 가 답하는 중": "Claude is responding",
@@ -60,6 +62,8 @@ export const EN = {
 "Finder 에서 기록 파일 보기": "Show Transcript in Finder",
 "Finder 에서 보기": "Show in Finder",
 "Finder 에서 이 에이전트의 기록(.jsonl)을 보여 줘요": "Shows this agent's transcript (.jsonl) in Finder",
+"Mac 앱이 넣은 훅": "installed by the Mac app",
+"Mac 앱이 넣은 훅이 들어 있어요. 이 앱도 같은 데이터로 그대로 써서 바꾸지 않아요.": "The Mac app installed these hooks. This app uses the same data, so it leaves them as they are.",
 "Mac 앱이나 다른 CtxGraph 창이 이 탭을 보여 주고 있어요. 여기로 가져오면 그쪽에서는 떨어져요.": "The Mac app or another CtxGraph window is showing this tab. Bring it here and it leaves that window.",
 "OpenRouter 의 Anthropic 호환 주소로 Claude Code 를 실행해요 (orc 와 같은 방식). 모델 ID 는 openrouter.ai/models 의 이름 그대로 써요.": "Runs Claude Code against OpenRouter's Anthropic-compatible endpoint. Use model IDs exactly as listed on openrouter.ai/models.",
 "SF Mono — macOS 기본 (한글 사이가 조금 벌어져요)": "SF Mono — macOS default (Korean looks slightly spaced out)",
@@ -191,6 +195,7 @@ export const EN = {
 "대화 %lld개 — 놓으면 추가": "%lld conversations — drop to add",
 "대화 기록 읽는 중…": "Reading conversation history…",
 "대화 기록이 없어요": "No conversations yet",
+"대화 두 개를 그래프에 넣고 잇기": "Put two conversations in the graph and link them",
 "대화 두 개를 끌어 놓고 잇기": "Drop two conversations and link them",
 "대화 목록 새로고침": "Refresh Conversations",
 "대화 목록을 읽지 못했어요: %@": "Couldn't read the conversation list: %@",
@@ -293,6 +298,7 @@ export const EN = {
 "새로 들어갈 내용이 없어요 — 다 받은 상태예요": "Nothing new to add — everything has been received",
 "선택 항목 삭제": "Delete Selection",
 "선택한 항목 없음": "Nothing selected",
+"설정": "Settings",
 "설정 열기": "Open Settings",
 "설정 파일": "Settings file",
 "세로 탭: 폴더·브랜치·포트·알림 보기 (⌥⌘B)": "Vertical tabs: folder, branch, ports, alerts (⌥⌘B)",
@@ -533,6 +539,7 @@ export const EN = {
 "확인하는 중…": "Checking…",
 "확인할 수 없어요": "Can't check",
 "훅 일부가 빠져 있어요 — 맥락이 제대로 안 갈 수 있어요": "Some hooks are missing — context may not flow correctly",
+"훅이 실행하는 명령": "Hook program",
 "훅이 예전 위치의 스크립트를 가리켜요 — 맥락이 안 갈 수 있어요": "Hooks point to a script at an old location — context may not flow"
 };
 export const PLURALS = {

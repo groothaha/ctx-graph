@@ -501,6 +501,7 @@ dependencies = [
  "ctxgraph",
  "objc2",
  "objc2-foundation",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

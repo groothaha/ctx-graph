@@ -146,6 +146,65 @@ jobs:
           "$APP" pty list --dir "$D/data/pty"
           for s in "$D"/data/pty/*.sock; do "$APP" pty kill --sock "$s"; done
           "$APP" pty list --dir "$D/data/pty"
+      - name: Turn the hooks on in the app, then run the hook as Claude Code would
+        # first run on a new machine: no Mac app, no Python — the app writes hooks for the ctxgraph CLI next to it,
+        # and that exact command, run by bash (Git Bash on Windows) with a sample prompt, brings back the linked summary
+        timeout-minutes: 5
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          APP="$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app$EXT"
+          CLI="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/ctxgraph$EXT"
+          # packaged layout: the CLI sits next to the app, which is where the app looks first
+          cp "$CLI" "$(dirname "$APP")/"
+          NEXT="$(dirname "$APP")/ctxgraph$EXT"
+          D="$RUNNER_TEMP/hooks"
+          CTXGRAPH_BIN="$CLI" python tools/demo_graph.py "$D" --lang en
+          export HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data"
+          # a stand-in Claude Code: the setup screen offers the switch only when claude is there
+          if [ "$RUNNER_OS" = Windows ]; then
+            printf '@echo 2.1.0 (Claude Code)\r\n' > "$D/claude.cmd"; export CTXGRAPH_CLAUDE="$D/claude.cmd"
+          else
+            printf '#!/bin/sh\necho "2.1.0 (Claude Code)"\n' > "$D/claude"; chmod +x "$D/claude"; export CTXGRAPH_CLAUDE="$D/claude"
+          fi
+          RUN=()
+          if [ "$RUNNER_OS" = Linux ]; then RUN=(xvfb-run -a); export WEBKIT_DISABLE_DMABUF_RENDERER=1; fi
+          # run 1 only looks; run 2 presses "Turn on" on the canvas notice
+          CTXGRAPH_TEST_DUMP="$D/before.json" CTXGRAPH_TEST_ACTIONS="wait:4000;;dump" "${RUN[@]}" "$APP"
+          CTXGRAPH_TEST_DUMP="$D/after.json" CTXGRAPH_TEST_ACTIONS='wait:4000;;press:#notices [data-act="hooks-on"];;wait:4000;;dump' "${RUN[@]}" "$APP"
+          python - "$D" "$NEXT" <<'PY'
+          import json, os, sys
+          D, cli = sys.argv[1], sys.argv[2]
+          before = json.load(open(os.path.join(D, "before.json"), encoding="utf-8"))
+          after = json.load(open(os.path.join(D, "after.json"), encoding="utf-8"))
+          for name, d in (("before", before), ("after", after)):
+              st = d["setup"]["status"] or {}
+              print(name, {k: st.get(k) for k in ("installed", "partial", "stale", "ok", "owner", "cli", "skill")}, d["notices"], d["errors"])
+          assert before["errors"] == [] and after["errors"] == [], "page errors"
+          assert before["setup"]["status"]["installed"] is False
+          assert any("turn on" in n.lower() for n in before["notices"]), before["notices"]
+          st = after["setup"]["status"]
+          assert st["installed"] and st["ok"] and st["owner"] == "this" and not st["stale"], st
+          assert os.path.samefile(st["cli"], cli), st["cli"]
+          assert not any("turn on" in n.lower() for n in after["notices"]), after["notices"]
+          s = json.load(open(os.path.join(D, "home", ".claude", "settings.json"), encoding="utf-8"))
+          cmd = s["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
+          print("hook command:", cmd)
+          prog = cmd[:-len(" hook")].strip("'\"") if cmd.endswith(" hook") else ""
+          assert os.path.basename(prog.replace("\\", "/")) in ("ctxgraph", "ctxgraph.exe") and os.path.samefile(prog, cli), cmd
+          open(os.path.join(D, "hook-command.txt"), "w", encoding="utf-8").write(cmd)
+          assert os.path.isfile(os.path.join(D, "home", ".claude", "skills", "ctx", "SKILL.md")), "/ctx skill"
+          PY
+          # run it the way Claude Code does: through bash (Git Bash on Windows) with the prompt JSON on stdin
+          CMD=$(cat "$D/hook-command.txt")
+          bash -c "$CMD" < "$D/send-frontend.json" > "$D/hook-out.json"
+          python - "$D/hook-out.json" <<'PY'
+          import json, sys
+          out = json.load(open(sys.argv[1], encoding="utf-8"))
+          ctx = out["hookSpecificOutput"]["additionalContext"]
+          print(ctx[:600])
+          assert out["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit", out
+          assert "Backend API" in ctx and "httpOnly" in ctx, "the linked conversation's summary did not come back"
+          PY
 
   app:
     # 기본 Xcode(macos-15) 와 가장 새 Xcode(macos-26) 둘 다로 빌드 — 새 SDK·Swift 에서 깨지는 걸 먼저 알게

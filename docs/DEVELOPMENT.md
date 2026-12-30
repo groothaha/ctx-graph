@@ -155,7 +155,7 @@ The hover coordinates depend on the layout; find a point on the line in a snapsh
 
 ## The cross-platform app (crates/ctxgraph-app)
 
-Steps 2 and 3 of the plan: the same graph, inspector, workspaces and search as the Mac app, plus terminal tabs. The graph is still read-only: nothing you click writes to the database (Claude Code's own hooks do, as with the Mac app). The only writes are the 30-second rescan (the same `ctxgraph scan` the Mac app runs) and creating or migrating `graph.sqlite` on first open, like `ctxgraph init`. Look and rules follow the Swift code file by file, so when you change how the Mac app draws or words something, change the matching JS module too.
+Steps 2 to 4a of the plan: the same graph, inspector, workspaces and search as the Mac app, terminal tabs, and the first-run setup (Claude Code hooks). The graph itself is still read-only: no card or link edits yet (Claude Code's own hooks write, as with the Mac app). The only database writes are the 30-second rescan (the same `ctxgraph scan` the Mac app runs), creating or migrating `graph.sqlite` on first open like `ctxgraph init`, and the two agent switches in Settings. Look and rules follow the Swift code file by file, so when you change how the Mac app draws or words something, change the matching JS module too.
 
 ```sh
 cd crates/ctxgraph-app && cargo build --release      # Rust 1.92+; Linux also needs libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
@@ -179,6 +179,13 @@ Terminal tabs (`src/term.rs`, `ui/js/terms.js`, xterm.js vendored in `ui/vendor/
 - `cargo test --test pty` in `crates/ctxgraph` covers the holder (reattach with the screen, exit codes, ended-while-away, a program that can't start, and on Unix the same protocol against `ctxpty.py` both ways). `ctxgraph-app pty list|probe|kill|info` inspects holders; pass `--dir` or `--sock` for a test folder, never your real one while the apps run.
 - Screen checks: `CTXGRAPH_TEST_ACTIONS="shell:<dir>;;type:<text>;;wait:<ms>;;open:<id prefix>;;click:<card button>;;close;;close!;;dump"` runs after the saved tabs are back (`close` asks first like ×, `close!` doesn't); the dump then includes every tab's state and buffer text. `CTXGRAPH_CLAUDE=<script>` stands in for `claude`. CI runs the restart gate on all three OSes: run 1 opens a shell and prints a marker, run 2 only starts, and the tab must come back attached with the marker on screen.
 - Only the terminal on screen uses the WebGL renderer (box-drawing characters drawn to the cell, faster redraws); the others use the DOM renderer, so many tabs never mean many GPU contexts. Without WebGL everything stays on the DOM renderer. The browser preview fakes terminals from `mock.terms` (`saved`, `screens`, `exits`, `states`).
+
+Hooks and first-run setup (`src/setup.rs`, `ui/js/setup.js`, the Mac app's `Onboarding.swift`):
+
+- An empty workspace shows the start guide (Claude Code found → turn on context linking → put two conversations in the graph). With cards on the canvas, hooks that are off, partial or pointing at a missing program show a notice with *Turn on* / *Fix*. Settings (sidebar foot, ⌘, / Ctrl+,) has the Claude Code tab: hook state, on/off with a backup of `settings.json`, the `/ctx` skill, summary usage and the agent switches.
+- Hooks run the `ctxgraph` CLI from `crates/ctxgraph`, never the app: Claude Code starts the hook on every message, and both backends know their hooks by the name `ctxgraph … hook` (`ctxgraph.py` for the Mac app), so neither adds a second set. The app looks for the CLI in `CTXGRAPH_CLI`, then next to its own executable (where a package puts it), then in `crates/ctxgraph/target/<profile>/` when run from the repository. Build both crates.
+- When the Mac app's hooks are in and its script exists, this app counts context as on and leaves them alone; the Mac app likewise accepts hooks that run an existing `ctxgraph` program.
+- Screen checks: `press:<CSS selector>` clicks anything, e.g. `press:#notices [data-act="hooks-on"]`; the dump includes `setup` (the status) and `onboarding` (the guide's text). CI turns the hooks on this way on all three OSes against a demo `CLAUDE_CONFIG_DIR`, then runs the command written to `settings.json` through bash (Git Bash on Windows) with the demo prompt and checks the linked conversation's summary comes back.
 
 Language: `CTXGRAPH_LANG`, else `settings.lang` (what the Mac app chose), else the OS language. The app never sets `CTXGRAPH_LANG` itself, because the backend stores that value in the shared `settings.lang`.
 

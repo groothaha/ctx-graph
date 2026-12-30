@@ -97,6 +97,23 @@ class InstallTest(unittest.TestCase):
         for ev in EVENTS:
             self.assertEqual(len(self.ours(self.data(), ev)), 1, "고치기만 하고 하나 더 넣지 않음")
 
+    def test_rust_app_hooks_count_as_on(self):
+        # 다른 OS 판 앱(Rust ctxgraph)이 넣은 훅: 프로그램이 있으면 그대로 맥락이 가니 '예전 경로'가 아님, 없으면 예전 경로
+        self.settings.parent.mkdir(parents=True, exist_ok=True)
+        cli = self.settings.parent / "bin dir" / "ctxgraph"
+        cli.parent.mkdir()
+        cli.write_text("#!/bin/sh\n")
+        cli.chmod(0o755)
+        cmd = f"'{cli}' hook"
+        self.settings.write_text(json.dumps({"hooks": {ev: [{"hooks": [{"type": "command", "command": cmd}]}] for ev in EVENTS}}))
+        st = self.status()
+        self.assertTrue(st["installed"] and not st["stale"], st)
+        cli.unlink()
+        self.assertTrue(self.status()["stale"], "프로그램이 사라지면 고쳐야 함")
+        self.sb.run("install-hooks")
+        for ev in EVENTS:
+            self.assertEqual(len(self.ours(self.data(), ev)), 1, "Rust 훅을 알아보고 바꾸기만 함 (둘이 되지 않음)")
+
     def test_partial(self):
         self.settings.parent.mkdir(parents=True, exist_ok=True)
         cmd = json.loads(self.sb.run("hooks-status").stdout)["command"]

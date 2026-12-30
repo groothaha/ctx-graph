@@ -5,6 +5,7 @@
 //! read straight from graph.sqlite through the ctxgraph crate (the same code the hooks run), so nothing here
 //! can drift from what gets injected. Step 3 adds terminal tabs (term.rs); the graph itself is still read-only.
 
+mod setup;
 mod term;
 
 use ctxgraph::db::{self, RowExt};
@@ -326,6 +327,7 @@ fn main() {
         ctxgraph::i18n::set_default(system_lang());
     }
     ctxgraph::i18n::init_lang(None);
+    setup::init();
     let state = App { con: Mutex::new(None), fresh: Mutex::new(HashMap::new()), newer: Mutex::new(None) };
     if args.first().map(String::as_str) == Some("--dump") {
         // `--dump <file>` writes the file (a Windows GUI build may have no stdout), `--dump` prints
@@ -364,7 +366,11 @@ fn main() {
             term::term_info,
             term::term_move_here,
             term::tabs_load,
-            term::tabs_save
+            term::tabs_save,
+            setup::setup_status,
+            setup::hooks_set,
+            setup::usage,
+            setup::set_setting
         ])
         .setup(|app| {
             use tauri::Manager;

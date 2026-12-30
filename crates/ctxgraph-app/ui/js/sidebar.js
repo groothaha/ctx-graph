@@ -11,8 +11,10 @@ export function mountSidebar(root, on) {
   root.innerHTML = `
     <div class="search">${icon("search")}<input type="search" name="q" placeholder="${esc(t("제목·내용·폴더 검색"))}"
       aria-label="${esc(t("제목·내용·폴더 검색"))}" spellcheck="false" autocomplete="off"></div>
-    <div id="side-list" role="list"></div>`;
+    <div id="side-list" role="list"></div>
+    <div class="side-foot"><button type="button" data-act="settings">${icon("sliders")}<span>${esc(t("설정"))}</span><kbd>${navigator.platform.startsWith("Mac") ? "⌘," : "Ctrl+,"}</kbd></button></div>`;
   el = { input: root.querySelector("input"), list: root.querySelector("#side-list") };
+  root.querySelector(".side-foot button").addEventListener("click", () => actions.settings?.());
   el.input.addEventListener("input", () => { query = el.input.value; renderSidebar(); });
   el.input.addEventListener("keydown", e => { if (e.key === "Escape") { el.input.value = ""; query = ""; renderSidebar(); } });
   el.list.addEventListener("click", e => {

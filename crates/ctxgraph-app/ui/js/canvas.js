@@ -2,6 +2,7 @@
 import { t } from "./i18n.js";
 import { ago, esc, shortPath, now, duration as durationText } from "./fmt.js";
 import { icon } from "./icons.js";
+import { onboardingHTML } from "./setup.js";
 import { layout, frameAt, NODE } from "./route.js";
 import {
   S, title, session, flow, traceStyle, badgeWidth, sources, targets, isBusy, scope, placeTitle, usualCwd,
@@ -160,7 +161,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { gr
 function bindPointer(root) {
   let down = null;
   root.addEventListener("pointerdown", e => {
-    if (e.button !== 0 || e.target.closest("#zoom, #inspector, #notices")) return;
+    if (e.button !== 0 || e.target.closest("#zoom, #inspector, #notices, .onboarding")) return;
     down = { x: e.clientX, y: e.clientY, pan: { ...vp.pan }, moved: false, id: e.pointerId };
     try { root.setPointerCapture(e.pointerId); } catch { /* synthetic events have no active pointer */ }
   });
@@ -304,9 +305,8 @@ export function render() {
   el.agents.innerHTML = showAgents() ? S.nodes.map(n => agentStackHTML(n, at)).join("") : "";
 
   el.empty.hidden = S.nodes.length > 0 || S.ghosts.length > 0;
-  if (!el.empty.hidden) {
-    el.empty.innerHTML = `<div class="box"><b>${esc(t("이 공간은 비어 있어요"))}</b>${esc(t("/ctx 로 대화를 추가하면 여기에 보여요. 이 버전은 아직 보기 전용이에요."))}</div>`;
-  }
+  // written only when it changes, so a focused button keeps its focus through the 2 s refresh
+  if (!el.empty.hidden) setHTML(el.empty, onboardingHTML());
   if (vp.needsFit && S.nodes.length && vp.size.w) fit(); else applyView();
   if (keep) {
     const attr = keep[0] === "agents" ? "data-agents" : `data-${keep[0]}`;
@@ -464,8 +464,16 @@ function agentStackHTML(n, at) {
 
 export const stateText = s => (s === "running" ? t("실행 중") : s === "stopped" ? t("멈춤") : t("끝남"));
 
+/** text, or { text, act, label, disabled } for a notice with a button (handled by setup.act) */
 export function setNotices(list) {
-  el.notices.innerHTML = list.map(m => `<div class="notice">${esc(m)}</div>`).join("");
+  setHTML(el.notices, list.map(m => typeof m === "string" ? `<div class="notice">${esc(m)}</div>`
+    : `<div class="notice"><span class="txt">${esc(m.text)}</span><button type="button" class="btn" data-act="${esc(m.act)}"${m.disabled ? " disabled" : ""}>${esc(m.label)}</button></div>`).join(""));
+}
+
+function setHTML(node, html) {
+  if (node.dataset.html === html) return;
+  node.dataset.html = html;
+  node.innerHTML = html;
 }
 
 export { NODE };

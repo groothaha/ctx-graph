@@ -15,6 +15,15 @@ EN = {
     "Mac 앱이나 다른 CtxGraph 창이 이 탭을 보여 주고 있어요. 여기로 가져오면 그쪽에서는 떨어져요.":
         "The Mac app or another CtxGraph window is showing this tab. Bring it here and it leaves that window.",
     "여기로 가져오기": "Bring Here",
+    "%@ 명령을 찾지 못했어요 — 앱과 같은 폴더에 있어야 해요": "Couldn't find the %@ program — it belongs in the same folder as the app",
+    "대화 두 개를 그래프에 넣고 잇기": "Put two conversations in the graph and link them",
+    "Claude Code 에서 /ctx 를 입력하면 지금 대화가 그래프에 들어가요. 다른 대화와 이어 달라고 하면 화살표가 생겨요. 카드를 더블클릭하면 오른쪽 터미널에서 이어서 써요.":
+        "Type /ctx in Claude Code to add that conversation to the graph, then ask it to link another one and an arrow appears. Double-click a card to keep working in the terminal on the right.",
+    "Mac 앱이 넣은 훅": "installed by the Mac app",
+    "설정": "Settings",
+    "훅이 실행하는 명령": "Hook program",
+    "Mac 앱이 넣은 훅이 들어 있어요. 이 앱도 같은 데이터로 그대로 써서 바꾸지 않아요.":
+        "The Mac app installed these hooks. This app uses the same data, so it leaves them as they are.",
 }
 
 PLURALS = {

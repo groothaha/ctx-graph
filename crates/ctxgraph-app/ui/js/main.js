@@ -5,6 +5,7 @@ import { S, setSnapshot, setSessions, switchSpace, reveal, spaceName, flow } fro
 import { mountCanvas, render, fitTexts, fit, step, setZoom, spaceChanged, revealCard, setNotices } from "./canvas.js";
 import { mountSidebar, renderSidebar, focusSearch, bindRowKeys } from "./sidebar.js";
 import { mountInspector, renderInspector } from "./inspector.js";
+import { mountSetup, openSettings, hookNotices, act as setupAct, setupDump } from "./setup.js";
 import { mountTerms, renderTerms, openNode, togglePane, spaceChanged as termsSpaceChanged, termsDump, runTestActions } from "./terms.js";
 
 const invoke = window.__TAURI__?.core?.invoke ?? mockInvoke;
@@ -50,6 +51,7 @@ function draw() {
   if (failed) notices.push(failed);
   if (notice) notices.push(notice);
   notices.push(...S.health);
+  if (!info.newer) notices.push(...hookNotices());
   setNotices(notices);
   document.title = `CtxGraph — ${spaceName(S.space)}`;
   renderTerms();
@@ -120,7 +122,13 @@ async function start() {
   document.documentElement.lang = LANG;
   fmtEnv.home = info.home ?? "";
   fmtEnv.sep = info.sep ?? "/";
-  mountSidebar(document.getElementById("sidebar"), { space: goSpace, reveal: goNode });
+  mountSidebar(document.getElementById("sidebar"), { space: goSpace, reveal: goNode, settings: openSettings });
+  mountSetup(invoke, { changed: () => draw(), notice: showNotice });
+  // buttons in the start guide and in notices
+  document.getElementById("graph").addEventListener("click", e => {
+    const b = e.target.closest("#empty [data-act], #notices [data-act]");
+    if (b && !b.disabled) setupAct(b);
+  });
   bindRowKeys();
   mountCanvas(document.getElementById("graph"), (what, id) => {
     if (what === "reveal") return goNode(id);
@@ -136,10 +144,13 @@ async function start() {
   });
 
   document.addEventListener("keydown", e => {
+    // a dialog (Settings) owns the keyboard: Escape closes it, the graph's shortcuts wait
+    if (document.querySelector("dialog[open]")) return;
     // in a terminal every key belongs to the program, except ⌘ shortcuts on a Mac
     if (e.target.closest?.(".xterm") && !e.metaKey) return;
     const mod = e.metaKey || e.ctrlKey, typing = e.target.closest?.("input, textarea");
     if (mod && !e.shiftKey && e.key.toLowerCase() === "j") { e.preventDefault(); togglePane(); return; }
+    if (mod && e.key === ",") { e.preventDefault(); openSettings(); return; }
     if (mod && e.key === "Enter" && S.selection?.kind === "node") { e.preventDefault(); openInTerminal(S.selection.id); return; }
     if (e.key === "Escape" && !typing && S.selection) { S.selection = null; draw(); return; }
     if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); focusSearch(); return; }
@@ -196,6 +207,8 @@ function testDump() {
     transform: document.getElementById("world").style.transform,
     terms: (() => { try { return termsDump(); } catch (e) { return `termsDump failed: ${e.stack ?? e}`; } })(),
     pane: !document.getElementById("terms").hidden,
+    onboarding: document.getElementById("empty").hidden ? null : document.getElementById("empty").innerText,
+    setup: setupDump(),
   }, null, 1);
 }
 

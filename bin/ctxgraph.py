@@ -1967,7 +1967,8 @@ def hook_command() -> str:
 
 
 # 우리 훅 명령: …/ctxgraph.py hook — 경로에 공백이 있으면 따옴표로 감싸이므로 (배포판의 Application Support) 따옴표도 허용
-_HOOK_RE = re.compile(r"ctxgraph\.py['\"]?\s+hook(?:\s|$)")
+# ours from either backend: ctxgraph.py (this file) or the Rust ctxgraph that the other-OS app ships, so neither adds a second set
+_HOOK_RE = re.compile(r"ctxgraph(?:\.py|\.exe)?['\"]?\s+hook(?:\s|$)")
 
 
 def _our_hook(h) -> bool:
@@ -2048,11 +2049,23 @@ def hooks_status(path: Path) -> dict:
     for ev, _ in HOOK_EVENTS:
         found = [h for g in hooks.get(ev) or [] if isinstance(g, dict) for h in g.get("hooks") or [] if _our_hook(h)]
         have.append(bool(found))
-        if any(h.get("command") != out["command"] for h in found):
+        if any(h.get("command") != out["command"] and not _rust_hook(h.get("command", "")) for h in found):
             out["stale"] = True
     out["installed"] = all(have)
     out["partial"] = any(have) and not all(have)
     return out
+
+
+def _rust_hook(cmd: str) -> bool:
+    """A hook the other-OS app (Rust ctxgraph) installed, whose program is still there: it reads the same data,
+    so context flows and there is nothing to fix"""
+    import shlex
+    try:
+        argv = shlex.split(cmd)
+    except ValueError:
+        return False
+    return (len(argv) == 2 and argv[1] == "hook" and os.path.basename(argv[0]) in ("ctxgraph", "ctxgraph.exe")
+            and os.path.isfile(argv[0]) and os.access(argv[0], os.X_OK))
 
 
 def install_hooks(path: Path, skill: bool = True) -> str:

@@ -29,9 +29,20 @@ pub fn claude_settings_path(args: &[String]) -> PathBuf {
     claude_dir().join("settings.json")
 }
 
+static CLI: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The app installs hooks for the `ctxgraph` program next to it, not for itself (Claude Code runs the hook
+/// on every message, and both backends know their hooks by the name `ctxgraph … hook`)
+pub fn use_cli(path: &Path) {
+    let _ = CLI.set(util::path_str(path));
+}
+
 /// How Claude Code should run this program (quoted when the path has spaces)
 fn cli() -> String {
-    let exe = std::env::current_exe().map(|p| util::path_str(&p)).unwrap_or_else(|_| "ctxgraph".into());
+    let exe = CLI
+        .get()
+        .cloned()
+        .unwrap_or_else(|| std::env::current_exe().map(|p| util::path_str(&p)).unwrap_or_else(|_| "ctxgraph".into()));
     shell_quote(&exe)
 }
 
