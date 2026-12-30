@@ -110,6 +110,14 @@ svg.icon { width: 1em; height: 1em; flex: none; stroke: currentColor; fill: none
 svg.icon.fill { fill: currentColor; stroke: none; }
 
 #app { display: grid; grid-template-columns: 280px 1fr; height: 100%; }
+/* graph | splitter | terminals (HSplitView: graph ≥ 360, terminals ≥ 360 here so a small window still fits) */
+#app.with-terms { grid-template-columns: 280px minmax(360px, 1fr) 5px minmax(360px, var(--tw, 46%)); }
+/* a window too narrow for all three: the sidebar steps aside while terminals are open (⌘J brings it back) */
+@media (max-width: 1040px) {
+  #app.with-terms { grid-template-columns: 0 minmax(240px, 1fr) 5px minmax(320px, var(--tw, 50%)); }
+  #app.with-terms #sidebar { visibility: hidden; }
+}
+#app.dragging { -webkit-user-select: none; user-select: none; cursor: col-resize; }
 
 /* ── sidebar ── */
 #sidebar {
@@ -300,11 +308,14 @@ path.moving { animation: march 0.4s linear infinite; }
 .insp .pv-row { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
 .insp .pv-row .ic { width: 14px; font-size: 11px; display: inline-grid; place-items: center; }
 .insp .pv-row > span:not(.ic) { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
-.insp .btn {
+.btn {
   align-self: flex-start; border: 0; border-radius: 5px; padding: 2px 9px; font-size: 12px; cursor: pointer;
   background: var(--panel); box-shadow: 0 0 0 0.5px rgba(0,0,0,0.25), 0 1px 1px rgba(0,0,0,0.08);
 }
-.insp .btn:hover { background: var(--fill-2); }
+.btn:hover { background: var(--fill-2); }
+.btn.primary { background: var(--accent); color: #fff; box-shadow: none; }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+.insp .acts { display: flex; gap: 8px; }
 .insp .readonly { font-size: 11px; color: var(--text-3); }
 .steps { padding: 10px; border-radius: 8px; background: var(--fill-1); display: flex; flex-direction: column; gap: 7px; }
 .steps .t { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -332,3 +343,55 @@ path.moving { animation: march 0.4s linear infinite; }
 #sheet .foot { font-size: 11px; color: var(--text-2); }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ── terminal pane (TerminalPane · TabStrip · TabBody) ── */
+:root { --term-bg: #fbfaf9; --term-fg: #212126; --term-selection: rgba(0, 122, 255, 0.22); }
+@media (prefers-color-scheme: dark) { :root { --term-bg: #1b1c20; --term-fg: #e0e0db; --term-selection: rgba(120, 160, 230, 0.35); } }
+#tsplit { cursor: col-resize; touch-action: none; background: linear-gradient(90deg, transparent 2px, var(--separator) 2px, var(--separator) 3px, transparent 3px); }
+#tsplit:hover, #tsplit.drag, #tsplit:focus-visible { background: color-mix(in srgb, var(--accent) 40%, transparent); outline: none; }
+#terms { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--term-bg); }
+.tstrip { flex: none; height: 34px; display: flex; align-items: center; background: var(--window); border-bottom: 1px solid var(--separator); }
+.tchips { flex: 1; min-width: 0; display: flex; gap: 2px; padding: 0 6px; overflow-x: auto; scrollbar-width: none; }
+.tchips::-webkit-scrollbar { display: none; }
+.tchip { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px; font-size: 12px; cursor: default; }
+.tchip:hover { background: var(--fill-2); }
+.tchip.on { background: color-mix(in srgb, var(--text) 9%, transparent); font-weight: 600; }
+.tchip .tname { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tchip .tx { width: 14px; height: 14px; border: 0; background: none; padding: 0; display: grid; place-items: center;
+             color: var(--text-2); cursor: pointer; opacity: 0; }
+.tchip.on .tx, .tchip:hover .tx, .tchip .tx:focus-visible { opacity: 1; }
+.tchip .tx svg { width: 9px; height: 9px; stroke-width: 2.2; }
+.tchip .tx:hover { color: var(--text); }
+.tsh { width: 11px; height: 11px; color: var(--text-2); }
+.tbadge { font: 500 10px var(--mono); padding: 1px 5px; border-radius: 99px; color: color-mix(in srgb, var(--accent) 70%, var(--text));
+          background: color-mix(in srgb, var(--accent) 14%, transparent); white-space: nowrap; }
+/* TabDot: ring = open, orange = Claude answering, faint = ended, red = could not start, grey = getting ready */
+.tdot { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.tdot.run { box-shadow: inset 0 0 0 1.2px var(--text-2); }
+.tdot.busy { background: var(--flow); }
+.tdot.off { width: 6px; height: 6px; background: var(--text-3); }
+.tdot.fail { background: var(--fail); }
+.tdot.wait { width: 6px; height: 6px; background: var(--pipe); }
+.tbtns { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px; border-left: 1px solid var(--separator); height: 18px; }
+.tbtn { width: 26px; height: 24px; border: 0; border-radius: 5px; background: none; display: grid; place-items: center;
+        color: var(--text-2); cursor: pointer; }
+.tbtn:hover { color: var(--text); background: var(--fill-2); }
+.tbody { position: relative; flex: 1; min-height: 0; background: var(--term-bg); }
+.thosts { position: absolute; inset: 0; }
+/* every terminal keeps its size while hidden, so it can be measured and fitted at any time; hidden ones also sit outside
+   the viewport, which makes xterm pause drawing them until they come back */
+.thost { position: absolute; inset: 6px 4px 4px 10px; visibility: hidden; transform: translateX(-300vw); }
+.thost.on { visibility: visible; transform: none; }
+.tover { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.tover > * { pointer-events: auto; }
+.tover:has(.tcard), .tover:has(.tbusy) { background: var(--term-bg); }
+.tcard { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 24px; max-width: 440px; text-align: center; }
+.tcard .ticon svg { width: 26px; height: 26px; color: var(--text-2); stroke-width: 1.2; }
+.tcard h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.tcard p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-2); overflow-wrap: anywhere; }
+.tacts { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.tbusy { font-size: 12px; color: var(--text-2); }
+.texit { align-self: end; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; padding: 8px 14px;
+         border-radius: 99px; background: var(--material); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+         box-shadow: 0 0 0 1px var(--separator); font-size: 12px; }
+.texit .btn { align-self: center; }

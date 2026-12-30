@@ -1,0 +1,7 @@
+From npm, unchanged (sha512 integrity checked against the registry):
+  @xterm/xterm 6.0.0            lib/xterm.mjs, css/xterm.css
+  @xterm/addon-fit 0.11.0       lib/addon-fit.mjs
+  @xterm/addon-unicode11 0.9.0  lib/addon-unicode11.mjs
+  @xterm/addon-webgl 0.19.0     lib/addon-webgl.mjs
+All four are MIT, copyright The xterm.js authors (LICENSE).
+Source maps are left out; the .mjs files end with a sourceMappingURL comment that just 404s.

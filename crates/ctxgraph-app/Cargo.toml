@@ -3,7 +3,7 @@ name = "ctxgraph-app"
 version = "0.1.1"
 edition = "2024"
 rust-version = "1.92"
-description = "CtxGraph for macOS, Linux and Windows (Tauri) — read-only graph view, step 2"
+description = "CtxGraph for macOS, Linux and Windows (Tauri) — graph view and terminal tabs, step 3"
 license = "MIT"
 publish = false
 
@@ -20,6 +20,12 @@ tauri = { version = "2.13", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# CTXGRAPH_OFFSCREEN screen checks only (both already come with Tauri)
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSProcessInfo"] }
 
 [profile.release]
 opt-level = 3

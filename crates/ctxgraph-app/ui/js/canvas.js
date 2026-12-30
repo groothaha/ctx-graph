@@ -187,7 +187,8 @@ function bindPointer(root) {
     if (id) revealCard(id);
   });
   root.addEventListener("keydown", e => {
-    if ((e.key === "Enter" || e.key === " ") && e.target.closest?.("#world [tabindex]")) {
+    // ⌘↩ / Ctrl+↩ belongs to main.js (open in a terminal)
+    if ((e.key === "Enter" || e.key === " ") && !e.metaKey && !e.ctrlKey && e.target.closest?.("#world [tabindex]")) {
       e.preventDefault();
       click(e.target, e);
     }
@@ -218,8 +219,17 @@ function bindPointer(root) {
   root.addEventListener("gestureend", e => { e.preventDefault(); g0 = null; });
 }
 
+let lastClick = { id: null, at: 0 };
+
 function click(target, e) {
   const hit = target?.closest?.("[data-node],[data-edge],[data-ghost],[data-agent],[data-agents],[data-more]");
+  // double-click on a card: continue that conversation in a terminal tab
+  const nid = hit?.dataset.node, at = Date.now();
+  if (nid && e.type === "pointerup" && lastClick.id === nid && at - lastClick.at < 450) {
+    lastClick = { id: null, at: 0 };
+    return onChange("open", nid);
+  }
+  lastClick = { id: nid ?? null, at };
   if (!hit) {
     // links are thin: take the nearest one within 6pt (EdgePeek does the same on the Mac)
     const r = el.root.getBoundingClientRect();

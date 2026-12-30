@@ -7,6 +7,7 @@ import {
   kindLabel, scope, placeTitle, isBusy,
 } from "./store.js";
 import { orderedAgents, stateText } from "./canvas.js";
+import { hasTab } from "./terms.js";
 
 let el = null, api = null, actions = {};
 const previews = new Map();     // sid → {key, data, loading}
@@ -27,6 +28,7 @@ export function mountInspector(root, invoke, on) {
     else if (a === "node") { S.selection = { kind: "node", id }; actions.changed(); }
     else if (a === "reload") { previews.delete(id); renderInspector(); }
     else if (a === "text") showSheet(id);
+    else if (a === "term") actions.open?.(id);
   });
 }
 
@@ -68,6 +70,8 @@ function nodeHTML(n) {
       ${row(t("inspector.workspace"), esc(n.spaces.map(spaceName).join(", ")))}
       ${row(t("세션"), `<span class="mono sel" style="font-size:11px" title="${esc(n.id)}">${esc(middle(n.id, 30))}</span>`, "trunc")}
     </div>
+    <div class="acts"><button type="button" class="btn" data-act="term" data-id="${esc(n.id)}"
+      title="${esc(t("오른쪽 터미널에서 이 대화를 이어서 써요 (노드 더블클릭, ⌘↩)"))}">${esc(hasTab(n.id) ? t("터미널 탭으로 가기") : t("터미널에서 열기"))}</button></div>
     <hr>
     ${linkList(t("받는 맥락"), "arrowDownLeft", t("이 대화로 들어오는 맥락이 없어요."), incoming)}
     ${linkList(t("보내는 곳"), "arrowUpRight", t("이 대화의 맥락을 받는 곳이 없어요."), outgoing)}`;

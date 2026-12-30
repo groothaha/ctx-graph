@@ -155,7 +155,7 @@ The hover coordinates depend on the layout; find a point on the line in a snapsh
 
 ## The cross-platform app (crates/ctxgraph-app)
 
-Step 2 of the plan: the same graph, inspector, workspaces and search as the Mac app, read-only: nothing you click writes to the database. The only writes are the 30-second rescan (the same `ctxgraph scan` the Mac app runs) and creating or migrating `graph.sqlite` on first open, like `ctxgraph init`. Look and rules follow the Swift code file by file, so when you change how the Mac app draws or words something, change the matching JS module too.
+Steps 2 and 3 of the plan: the same graph, inspector, workspaces and search as the Mac app, plus terminal tabs. The graph is still read-only: nothing you click writes to the database (Claude Code's own hooks do, as with the Mac app). The only writes are the 30-second rescan (the same `ctxgraph scan` the Mac app runs) and creating or migrating `graph.sqlite` on first open, like `ctxgraph init`. Look and rules follow the Swift code file by file, so when you change how the Mac app draws or words something, change the matching JS module too.
 
 ```sh
 cd crates/ctxgraph-app && cargo build --release      # Rust 1.92+; Linux also needs libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
@@ -167,9 +167,18 @@ The UI is embedded at build time, so rebuild after editing `ui/`. To try it on m
 Screen checks without a window:
 
 - `ctxgraph-app --dump <file>` writes everything the window would load (snapshot, sessions, previews, agent details) as JSON. CI runs it on the demo graph on all three OSes.
-- `CTXGRAPH_OFFSCREEN=1 CTXGRAPH_TEST_DUMP=<file>` runs the real app with the window never shown; the page writes what it drew (sidebar text, cards, tags, path and pin counts) and the app quits.
+- `CTXGRAPH_OFFSCREEN=1 CTXGRAPH_TEST_DUMP=<file>` runs the real app with nothing on screen; the page writes what it drew (sidebar text, cards, tags, path and pin counts, page errors) and the app quits. WebKit stops the timers of a page it thinks is hidden, so on macOS the window is ordered in fully transparent, click-through and off every display, with App Nap held off; on Linux and Windows it is simply never shown, which is why CI shows the window instead.
 - Same start-up switches as the Mac app: `CTXGRAPH_SELECT=<id prefix>`, `CTXGRAPH_SELECT_EDGE=<src>,<dst>`, `CTXGRAPH_SELECT_AGENT=<prefix>`, `CTXGRAPH_EXPAND_AGENTS=1`, `CTXGRAPH_WINDOW_SIZE=1280x800`.
 - Browser preview: serve `ui/` with the dump saved as `mock.json` next to `index.html` (or `?mock=<file>`); without `window.__TAURI__` the page reads that file instead of calling Rust.
+
+Terminal tabs (`src/term.rs`, `ui/js/terms.js`, xterm.js vendored in `ui/vendor/xterm`):
+
+- Double-click a card, or the inspector's *Open in Terminal* (⌘↩ / Ctrl+↩), continues that conversation with `claude --resume` in a tab on the right; `+` opens a plain shell (PowerShell on Windows). ⌘J / Ctrl+J shows or hides the pane.
+- Each tab runs in a holder, `ctxgraph-app pty _hold`, the Rust port of `bin/ctxpty.py` in `crates/ctxgraph/src/pty.rs`: same socket folder, frame protocol and replay rules, so the Mac app and this app attach to each other's holders. Unix sockets on macOS and Linux, named pipes on Windows (the `.sock` file is then a marker holding the pid). Quitting the app only lets go; closing a tab is the only thing that ends its program.
+- The tab list lives in `tabs-cross.json` in the app folder, separate from the Mac app's `tabs.json`. On start the app reattaches its tabs and adopts holders nobody shows (`attached` false). A tab another window is showing comes back as *open in another window* instead of being taken over.
+- `cargo test --test pty` in `crates/ctxgraph` covers the holder (reattach with the screen, exit codes, ended-while-away, a program that can't start, and on Unix the same protocol against `ctxpty.py` both ways). `ctxgraph-app pty list|probe|kill|info` inspects holders; pass `--dir` or `--sock` for a test folder, never your real one while the apps run.
+- Screen checks: `CTXGRAPH_TEST_ACTIONS="shell:<dir>;;type:<text>;;wait:<ms>;;open:<id prefix>;;click:<card button>;;close;;close!;;dump"` runs after the saved tabs are back (`close` asks first like ×, `close!` doesn't); the dump then includes every tab's state and buffer text. `CTXGRAPH_CLAUDE=<script>` stands in for `claude`. CI runs the restart gate on all three OSes: run 1 opens a shell and prints a marker, run 2 only starts, and the tab must come back attached with the marker on screen.
+- Only the terminal on screen uses the WebGL renderer (box-drawing characters drawn to the cell, faster redraws); the others use the DOM renderer, so many tabs never mean many GPU contexts. Without WebGL everything stays on the DOM renderer. The browser preview fakes terminals from `mock.terms` (`saved`, `screens`, `exits`, `states`).
 
 Language: `CTXGRAPH_LANG`, else `settings.lang` (what the Mac app chose), else the OS language. The app never sets `CTXGRAPH_LANG` itself, because the backend stores that value in the shared `settings.lang`.
 

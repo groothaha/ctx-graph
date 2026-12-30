@@ -1,9 +1,11 @@
 // Hide the console window on Windows release builds
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! CtxGraph for every OS (Tauri). Step 2: a read-only view of the same graph the Mac app shows —
-//! graph, inspector, workspaces, search. The data comes straight from graph.sqlite through the ctxgraph crate
-//! (the same code the hooks run), so nothing here can drift from what gets injected.
+//! CtxGraph for every OS (Tauri). The same graph the Mac app shows — graph, inspector, workspaces, search —
+//! read straight from graph.sqlite through the ctxgraph crate (the same code the hooks run), so nothing here
+//! can drift from what gets injected. Step 3 adds terminal tabs (term.rs); the graph itself is still read-only.
+
+mod term;
 
 use ctxgraph::db::{self, RowExt};
 use ctxgraph::error::Error;
@@ -193,7 +195,7 @@ async fn env(app: tauri::State<'_, App>) -> Out<Value> {
 }
 
 fn env_of(app: &App) -> Out<Value> {
-    let test: Map<String, Value> = ["CTXGRAPH_SELECT", "CTXGRAPH_SELECT_EDGE", "CTXGRAPH_SELECT_AGENT", "CTXGRAPH_EXPAND_AGENTS"]
+    let test: Map<String, Value> = ["CTXGRAPH_SELECT", "CTXGRAPH_SELECT_EDGE", "CTXGRAPH_SELECT_AGENT", "CTXGRAPH_EXPAND_AGENTS", "CTXGRAPH_TEST_ACTIONS"]
         .iter()
         .filter_map(|k| paths::env_nonempty(k).map(|v| (k.to_string(), Value::String(v))))
         .collect();
@@ -272,7 +274,52 @@ fn dump(app: &App) -> Out<Value> {
               "previews": previews, "agent_details": details}))
 }
 
+/// macOS: a window that is never shown makes WebKit treat the page as hidden, and after a few seconds it stops
+/// its timers and lets the process nap, so a screen check with long waits would never finish. Order the window
+/// in instead, but invisible: no alpha, click-through, off every display, without activating the app.
+#[cfg(target_os = "macos")]
+mod offscreen {
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::NSString;
+
+    pub fn keep_awake(w: &tauri::WebviewWindow) {
+        let _ = w.set_position(tauri::LogicalPosition::new(-30000.0, -30000.0));
+        if let Ok(ns) = w.ns_window() {
+            let win = ns.cast::<AnyObject>();
+            unsafe {
+                let _: () = msg_send![win, setAlphaValue: 0.0f64];
+                let _: () = msg_send![win, setIgnoresMouseEvents: true];
+                let _: () = msg_send![win, orderFrontRegardless];
+            }
+        }
+        // off every display still counts as covered: tell WebKit not to look (private, test runs only)
+        let _ = w.with_webview(|wv| unsafe {
+            let view = wv.inner().cast::<AnyObject>();
+            let sel = objc2::sel!(_setWindowOcclusionDetectionEnabled:);
+            let has: bool = msg_send![view, respondsToSelector: sel];
+            if has {
+                let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: false];
+            }
+        });
+        // and no App Nap for this process (NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical)
+        unsafe {
+            let info: *mut AnyObject = msg_send![objc2::class!(NSProcessInfo), processInfo];
+            let reason = NSString::from_str("CtxGraph screen check");
+            let opts: u64 = 0x00EF_FFFF | 0xFF_0000_0000;
+            let token: *mut AnyObject = msg_send![info, beginActivityWithOptions: opts, reason: &*reason];
+            let _: *mut AnyObject = msg_send![token, retain];   // held until the process ends
+        }
+    }
+}
+
 fn main() {
+    // `pty …`: this binary is also the terminal holder (see term.rs). First, before any thread exists:
+    // the holder forks.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("pty") {
+        std::process::exit(ctxgraph::pty::cli(&args[1..]));
+    }
     // language: CTXGRAPH_LANG, else settings.lang (what the Mac app chose), else the OS language.
     // Never set CTXGRAPH_LANG here: the backend saves that into the shared settings.lang.
     if paths::env_nonempty("CTXGRAPH_LANG").is_none() {
@@ -280,7 +327,6 @@ fn main() {
     }
     ctxgraph::i18n::init_lang(None);
     let state = App { con: Mutex::new(None), fresh: Mutex::new(HashMap::new()), newer: Mutex::new(None) };
-    let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--dump") {
         // `--dump <file>` writes the file (a Windows GUI build may have no stdout), `--dump` prints
         let out = dump(&state).map(|v| serde_json::to_string_pretty(&v).unwrap_or_default());
@@ -300,9 +346,32 @@ fn main() {
     }
     tauri::Builder::default()
         .manage(state)
-        .invoke_handler(tauri::generate_handler![snapshot, sessions, rescan, preview, agent_detail, env, test_dump])
+        .manage(term::Terms::default())
+        .invoke_handler(tauri::generate_handler![
+            snapshot,
+            sessions,
+            rescan,
+            preview,
+            agent_detail,
+            env,
+            test_dump,
+            term::term_open,
+            term::term_input,
+            term::term_resize,
+            term::term_close,
+            term::term_detach,
+            term::term_list,
+            term::term_info,
+            term::term_move_here,
+            term::tabs_load,
+            term::tabs_save
+        ])
         .setup(|app| {
             use tauri::Manager;
+            #[cfg(target_os = "macos")]
+            if std::env::var_os("CTXGRAPH_OFFSCREEN").is_some() {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);   // no Dock icon, never takes focus
+            }
             if let Some(w) = app.get_webview_window("main") {
                 // screen checks: CTXGRAPH_WINDOW_SIZE=1280x800
                 if let Some((w0, h0)) = std::env::var("CTXGRAPH_WINDOW_SIZE").ok().and_then(|s| {
@@ -311,9 +380,12 @@ fn main() {
                 }) {
                     let _ = w.set_size(tauri::LogicalSize::new(w0, h0));
                 }
-                // CTXGRAPH_OFFSCREEN=1: never show the window (the page still loads and runs; see CTXGRAPH_TEST_DUMP)
+                // CTXGRAPH_OFFSCREEN=1: nothing on screen (the page still loads and runs; see CTXGRAPH_TEST_DUMP)
                 if std::env::var_os("CTXGRAPH_OFFSCREEN").is_none() {
                     let _ = w.show();
+                } else {
+                    #[cfg(target_os = "macos")]
+                    offscreen::keep_awake(&w);
                 }
             }
             Ok(())

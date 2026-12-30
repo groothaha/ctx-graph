@@ -62,7 +62,8 @@ jobs:
           cd tests && python -m unittest discover -s . -t . -v
 
   cross:
-    # 모든 OS 판 앱(crates/ctxgraph-app, Tauri, 지금은 보기 전용): 빌드하고, 데모 그래프를 창 없이 읽어 본다
+    # 모든 OS 판 앱(crates/ctxgraph-app, Tauri): 빌드하고, 데모 그래프를 창 없이 읽어 보고,
+    # 터미널 탭이 앱을 다시 켠 뒤에도 같은 화면으로 돌아오는지 본다
     strategy:
       fail-fast: false
       matrix:
@@ -88,7 +89,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev xvfb
       - name: Translations
         run: |
           # ui/js/en.js 는 app/Localization/en.py 에서 만든다: 표가 바뀌었는데 다시 안 만들었거나, 화면 글에 영어가 없으면 실패
@@ -116,6 +117,35 @@ jobs:
           assert got == (5, 3, 2, 7, 2, "ko"), got
           assert sum(a["has_new"] for a in s["activity"].values()) == 0, s["activity"]
           PY
+      - name: Terminal tab comes back after a restart
+        timeout-minutes: 6
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          APP="$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app$EXT"
+          D="$RUNNER_TEMP/demo"
+          : > "$D/home/.zshrc"   # without one zsh starts its first-run questions
+          # a real, shown window: a hidden page gets its timers throttled (no one's screen to keep clear here)
+          export HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data"
+          RUN=()
+          if [ "$RUNNER_OS" = Linux ]; then RUN=(xvfb-run -a); export WEBKIT_DISABLE_DMABUF_RENDERER=1; fi
+          # the marker shows only in the output, never in the typed line (PowerShell on Windows, the login shell elsewhere)
+          if [ "$RUNNER_OS" = Windows ]; then CMD="Write-Output ('marker-' + 42)"; else CMD='echo marker-$((6*7))'; fi
+          # run 1 opens a shell tab and prints the marker, then quits; run 2 only starts
+          CTXGRAPH_TEST_DUMP="$D/t1.json" CTXGRAPH_TEST_ACTIONS="shell:$D/home;;wait:6000;;type:$CMD;;wait:4000;;dump" "${RUN[@]}" "$APP"
+          CTXGRAPH_TEST_DUMP="$D/t2.json" CTXGRAPH_TEST_ACTIONS="wait:6000;;dump" "${RUN[@]}" "$APP"
+          python - "$D" <<'PY'
+          import json, os, sys
+          for name, fresh in (("t1", True), ("t2", False)):
+              tabs = json.load(open(os.path.join(sys.argv[1], name + ".json"), encoding="utf-8"))["terms"]
+              print(name, [(t["kind"], t["state"], t["fresh"]) for t in tabs])
+              print(tabs[0]["text"][-800:] if tabs else "(no tabs)")
+              assert len(tabs) == 1 and tabs[0]["kind"] == "shell" and tabs[0]["state"] == "running", tabs
+              assert tabs[0]["fresh"] is fresh, "run 2 must attach to the holder run 1 left behind"
+              assert "marker-42" in tabs[0]["text"], "the screen did not come back"
+          PY
+          "$APP" pty list --dir "$D/data/pty"
+          for s in "$D"/data/pty/*.sock; do "$APP" pty kill --sock "$s"; done
+          "$APP" pty list --dir "$D/data/pty"
 
   app:
     # 기본 Xcode(macos-15) 와 가장 새 Xcode(macos-26) 둘 다로 빌드 — 새 SDK·Swift 에서 깨지는 걸 먼저 알게

@@ -5,9 +5,10 @@ import { S, setSnapshot, setSessions, switchSpace, reveal, spaceName, flow } fro
 import { mountCanvas, render, fitTexts, fit, step, setZoom, spaceChanged, revealCard, setNotices } from "./canvas.js";
 import { mountSidebar, renderSidebar, focusSearch, bindRowKeys } from "./sidebar.js";
 import { mountInspector, renderInspector } from "./inspector.js";
+import { mountTerms, renderTerms, openNode, togglePane, spaceChanged as termsSpaceChanged, termsDump, runTestActions } from "./terms.js";
 
 const invoke = window.__TAURI__?.core?.invoke ?? mockInvoke;
-let info = {}, lastSnap = "", lastRender = 0, scanning = false, failed = null;
+let info = {}, lastSnap = "", lastRender = 0, scanning = false, failed = null, notice = null, noticeTimer = 0;
 
 async function mockInvoke(cmd, args) {
   // browser preview (tools/preview): data dumped by `ctxgraph-app --dump`
@@ -16,7 +17,26 @@ async function mockInvoke(cmd, args) {
   if (cmd === "preview") return m.previews?.[args.sid] ?? null;
   if (cmd === "agent_detail") return m.agent_details?.[args.id] ?? null;
   if (cmd === "rescan") return 0;
+  if (cmd.startsWith("term_") || cmd.startsWith("tabs_")) return mockTerm(m.terms ?? {}, cmd, args);
   return m[cmd];
+}
+
+/** preview terminals: mock.terms = {saved: <tabs file>, screens: {id: text}, exits: {id: code},
+ *  states: {id: "dormant" | {state, message, pid, busy}}} */
+function mockTerm(mt, cmd, args) {
+  if (cmd === "tabs_load") return mt.saved ?? null;
+  if (cmd === "term_list") return [];
+  if (cmd !== "term_open") return null;
+  const id = args.req.id, screen = mt.screens?.[id];
+  const st = mt.states?.[id];
+  if (screen == null) return typeof st === "object" ? st : { state: st ?? "dormant" };
+  const msg = (k, bytes) => { const u = new Uint8Array(bytes.length + 1); u[0] = k; u.set(bytes, 1); args.ch.onmessage(u.buffer); };
+  setTimeout(() => {
+    msg(70, [1]);
+    msg(82, new TextEncoder().encode(screen));
+    if (mt.exits?.[id] != null) msg(88, [0, 0, 0, mt.exits[id]]);
+  }, 30);
+  return { state: "running", fresh: true };
 }
 
 function draw() {
@@ -28,9 +48,18 @@ function draw() {
   const notices = [];
   if (info.newer) notices.push(t("이 데이터는 더 새 CtxGraph 가 만든 형식이에요 (v%lld) — 앱을 업데이트해 주세요. 그동안은 보기만 하고 고치지 않아요.", info.newer));
   if (failed) notices.push(failed);
+  if (notice) notices.push(notice);
   notices.push(...S.health);
   setNotices(notices);
   document.title = `CtxGraph — ${spaceName(S.space)}`;
+  renderTerms();
+}
+
+function showNotice(text) {
+  notice = text;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { notice = null; draw(); }, 6000);
+  draw();
 }
 
 async function poll() {
@@ -64,15 +93,25 @@ async function rescan() {
 
 function goSpace(id) {
   const from = S.space;
-  if (switchSpace(id)) { spaceChanged(from, id); draw(); }
+  if (switchSpace(id)) { spaceChanged(from, id); termsSpaceChanged(); draw(); }
 }
 
 function goNode(id) {
   const from = S.space;
   reveal(id);
-  if (S.space !== from) spaceChanged(from, S.space);
+  if (S.space !== from) { spaceChanged(from, S.space); termsSpaceChanged(); }
   draw();
   revealCard(id);
+}
+
+/** Continue a conversation in a terminal tab (the inspector won't cover the graph meanwhile, like the Mac app) */
+function openInTerminal(id) {
+  if (!window.__TAURI__ && !window.CTX_MOCK?.terms) return showNotice(t("미리보기에서는 터미널을 열 수 없어요"));
+  S.selection = null;
+  openNode(id);
+  draw();
+  // the pane may have just taken space from the graph: keep that card in view once the canvas has its new size
+  requestAnimationFrame(() => requestAnimationFrame(() => revealCard(id)));
 }
 
 async function start() {
@@ -85,12 +124,23 @@ async function start() {
   bindRowKeys();
   mountCanvas(document.getElementById("graph"), (what, id) => {
     if (what === "reveal") return goNode(id);
+    if (what === "open") return openInTerminal(id);
     draw();
   });
-  mountInspector(document.getElementById("inspector"), invoke, { changed: draw, reveal: goNode });
+  mountInspector(document.getElementById("inspector"), invoke, { changed: draw, reveal: goNode, open: openInTerminal });
+  const actions = info.test?.CTXGRAPH_TEST_ACTIONS;
+  mountTerms(document.getElementById("terms"), invoke, {
+    space: goSpace, notice: showNotice,
+    // screen checks run once the saved tabs are back
+    restored: () => { if (actions) runTestActions(actions, () => invoke("test_dump", { text: testDump() })); },
+  });
 
   document.addEventListener("keydown", e => {
+    // in a terminal every key belongs to the program, except ⌘ shortcuts on a Mac
+    if (e.target.closest?.(".xterm") && !e.metaKey) return;
     const mod = e.metaKey || e.ctrlKey, typing = e.target.closest?.("input, textarea");
+    if (mod && !e.shiftKey && e.key.toLowerCase() === "j") { e.preventDefault(); togglePane(); return; }
+    if (mod && e.key === "Enter" && S.selection?.kind === "node") { e.preventDefault(); openInTerminal(S.selection.id); return; }
     if (e.key === "Escape" && !typing && S.selection) { S.selection = null; draw(); return; }
     if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); focusSearch(); return; }
     if (mod && e.altKey && e.code === "Digit0") { e.preventDefault(); fit(); return; }
@@ -106,7 +156,7 @@ async function start() {
   await loadSessions();
   await poll();
   applyTestSwitches(info.test ?? {});
-  if (info.test_dump) setTimeout(() => invoke("test_dump", { text: testDump() }), 1500);
+  if (info.test_dump && !actions) setTimeout(() => invoke("test_dump", { text: testDump() }), 1500);
   rescan();
   setInterval(poll, 2000);
   setInterval(rescan, 30_000);
@@ -126,9 +176,15 @@ function applyTestSwitches(env) {
 }
 
 /** what the window shows, as text + counts (CTXGRAPH_TEST_DUMP screen check) */
+// screen checks run in a hidden window: page errors go into the dump instead of vanishing
+const pageErrors = [];
+addEventListener("error", e => pageErrors.push(`${e.message} (${e.filename?.split("/").pop()}:${e.lineno})`));
+addEventListener("unhandledrejection", e => pageErrors.push(`unhandled: ${e.reason?.stack ?? e.reason}`));
+
 function testDump() {
   const q = s => document.querySelectorAll(s).length;
   return JSON.stringify({
+    errors: pageErrors,
     title: document.title, size: [innerWidth, innerHeight], webkit: navigator.userAgent,
     sidebar: document.getElementById("sidebar").innerText,
     cards: [...document.querySelectorAll(".card")].map(c => c.innerText),
@@ -138,6 +194,8 @@ function testDump() {
     notices: [...document.querySelectorAll(".notice")].map(c => c.innerText),
     zoom: document.querySelector("#zoom .z").innerText,
     transform: document.getElementById("world").style.transform,
+    terms: (() => { try { return termsDump(); } catch (e) { return `termsDump failed: ${e.stack ?? e}`; } })(),
+    pane: !document.getElementById("terms").hidden,
   }, null, 1);
 }
 

@@ -28,6 +28,8 @@ const P = {
   textLines: '<path d="M3 4h10M3 7h10M3 10h7M3 13h9"/>',
   search: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/>',
   close: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
+  sidebarRight: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M9.5 3v10"/>',
+  moon: '<path d="M12.5 9.6A5 5 0 0 1 6.4 3.5a5 5 0 1 0 6.1 6.1z"/>',
   reload: '<path d="M13 8a5 5 0 1 1-1.5-3.6M13 3v3h-3"/>',
   textPlus: '<path d="M2.5 4h7M2.5 7h7M2.5 10h4.5M12 8.5v5M9.5 11h5"/>',
 };
