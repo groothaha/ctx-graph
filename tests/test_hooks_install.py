@@ -7,9 +7,9 @@ import shutil
 import subprocess
 import unittest
 
-from support import Sandbox
+from support import IS_WIN, Sandbox
 
-OURS = re.compile(r"ctxgraph\.py'?\s+hook(\s|$)")
+OURS = re.compile(r"""ctxgraph(\.py|\.exe)?['"]?\s+hook(\s|$)""")   # Python 판 …/ctxgraph.py hook, Rust 판 …/ctxgraph hook
 EVENTS = ["UserPromptSubmit", "SessionStart", "Stop", "Notification", "PreToolUse"]
 
 USER_SETTINGS = {
@@ -57,7 +57,7 @@ class InstallTest(unittest.TestCase):
         self.assertTrue(st["installed"])
         self.assertFalse(st["stale"] or st["partial"])
         self.assertEqual(st["skill"], "managed")
-        self.assertIn(str(self.sb.script), self.skill.read_text(), "/ctx 스킬이 이 스크립트를 가리킴")
+        self.assertIn(self.sb.cli(), self.skill.read_text(), "/ctx 스킬이 이 스크립트를 가리킴")
 
     def test_install_is_idempotent(self):
         self.sb.run("install-hooks")
@@ -133,16 +133,18 @@ class InstallTest(unittest.TestCase):
         """배포판은 ~/Library/Application Support/… (공백) 에서 돈다. Claude Code 처럼 셸로 실행해 본다."""
         spaced = self.sb.dir / "Application Support" / "bin"
         shutil.copytree(self.sb.bin, spaced)
-        script = spaced / "ctxgraph.py"
+        script = spaced / self.sb.script.name
         self.sb.run("install-hooks", script=script)
         cmd = self.ours(self.data(), "UserPromptSubmit")[0]["command"]
-        self.assertIn("'", cmd, "공백 있는 경로는 따옴표로")
+        self.assertRegex(cmd, "['\"]", "공백 있는 경로는 따옴표로")
         st = json.loads(self.sb.run("hooks-status", script=script).stdout)
         self.assertTrue(st["installed"] and not st["stale"], "따옴표로 감싼 자기 훅도 알아봐야 함")
         self.assertIn("이미 들어 있어요", self.sb.run("install-hooks", script=script).stdout)
         for ev in EVENTS:
             self.assertEqual(len(self.ours(self.data(), ev)), 1, "다시 켜도 하나만")
-        r = subprocess.run(["/bin/sh", "-c", cmd], input=json.dumps({"hook_event_name": "UserPromptSubmit",
+        # Claude Code 가 훅을 돌리는 셸: 맥·리눅스는 sh, Windows 는 Git Bash
+        sh = [r"C:\Program Files\Git\bin\bash.exe", "-c"] if IS_WIN else ["/bin/sh", "-c"]
+        r = subprocess.run([*sh, cmd], input=json.dumps({"hook_event_name": "UserPromptSubmit",
                            "session_id": "x"}), capture_output=True, text=True, env=self.sb.env, timeout=30)
         self.assertEqual((r.returncode, r.stderr), (0, ""))
 

@@ -11,9 +11,11 @@ import time
 import unittest
 from pathlib import Path
 
-from support import A, B, ROOT, SCRIPT, Sandbox, two_conversations
+from support import A, B, BIN, ROOT, SCRIPT, Sandbox, command, two_conversations
 
-SCHEMA_VERSION = int(re.search(r"^SCHEMA_VERSION = (\d+)", SCRIPT.read_text(), re.M).group(1))
+# 형식 번호·버전을 적어 둔 곳: Python 판은 ctxgraph.py, Rust 판은 crates/ctxgraph/src/lib.rs
+SOURCE = (ROOT / "crates" / "ctxgraph" / "src" / "lib.rs") if BIN else SCRIPT
+SCHEMA_VERSION = int(re.search(r"^(?:pub const )?SCHEMA_VERSION(?:: i64)? = (\d+)", SOURCE.read_text(), re.M).group(1))
 
 # 0.1 시절 DB: 무방향 edges 표, 나중에 생긴 열·표가 없음
 LEGACY_01 = """
@@ -113,7 +115,7 @@ class SchemaTest(unittest.TestCase):
     def test_many_processes_opening_at_once(self):
         """훅 여러 개가 같은 순간 처음 여는 경우"""
         self.make_legacy()
-        procs = [subprocess.Popen([sys.executable, "-I", str(self.sb.script), "init"], env=self.sb.env,
+        procs = [subprocess.Popen([*command(self.sb.script), "init"], env=self.sb.env,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(8)]
         for p in procs:
             out, err = p.communicate(timeout=60)
@@ -138,7 +140,7 @@ class SchemaTest(unittest.TestCase):
     def test_app_and_script_agree_on_release_version(self):
         plist = (ROOT / "app" / "Info.plist").read_text()
         m = re.search(r"<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>", plist)
-        v = re.search(r'^VERSION = "([^"]+)"', SCRIPT.read_text(), re.M)
+        v = re.search(r'^(?:pub const )?VERSION(?:: &str)? = "([^"]+)"', SOURCE.read_text(), re.M)
         self.assertEqual(m.group(1), v.group(1), "Info.plist 버전 == ctxgraph.py VERSION")
 
     def test_app_and_script_agree_on_version(self):
@@ -148,6 +150,7 @@ class SchemaTest(unittest.TestCase):
         self.assertEqual(int(m.group(1)), SCHEMA_VERSION)
 
 
+@unittest.skipIf(BIN, "Python 모듈을 직접 불러오는 시험 — Rust 판은 cargo test 로 확인")
 class MigrationStepTest(unittest.TestCase):
     """다음 형식 번호를 더할 때 쓸 단계 장치"""
 

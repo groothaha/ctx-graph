@@ -3,6 +3,7 @@
 - 사용자의 실제 ~/.claude, graph.sqlite, Claude 로그인은 건드리지 않는다 (HOME 을 임시 폴더로).
 - `claude` 는 tests 의 가짜 스크립트: 요약 요청(-p)에 정해진 답을 하고, 받은 인자·환경을 기록한다.
 - 시험할 스크립트는 CTXGRAPH_SCRIPT 로 바꿀 수 있다 (기본: 저장소의 bin/ctxgraph.py).
+- CTXGRAPH_BIN=<Rust 바이너리> 면 같은 시험을 crates/ctxgraph 의 바이너리에 돌린다 (모든 OS 판).
 """
 from __future__ import annotations
 
@@ -18,11 +19,19 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPT = Path(os.environ.get("CTXGRAPH_SCRIPT") or ROOT / "bin" / "ctxgraph.py").resolve()
+IS_WIN = os.name == "nt"
+IS_MAC = sys.platform == "darwin"
+BIN = os.environ.get("CTXGRAPH_BIN")
+SCRIPT = Path(BIN or os.environ.get("CTXGRAPH_SCRIPT") or ROOT / "bin" / "ctxgraph.py").resolve()
+
+
+def command(script: Path) -> list[str]:
+    """스크립트(.py)는 python3 -I 로, Rust 바이너리는 그대로 실행"""
+    return [sys.executable, "-I", str(script)] if script.suffix == ".py" else [str(script)]
 
 # 요약 요청이면 <summary>/<delta> 를 돌려주는 가짜 claude. 호출마다 calls.jsonl 에 한 줄.
 FAKE_CLAUDE = r'''
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 d = Path(os.environ["FAKE_CLAUDE_DIR"])
 args = sys.argv[1:]
@@ -32,12 +41,22 @@ if args[:2] == ["agents", "--json"]:
     f = d / "agents.json"                      # 시험이 정한 '살아 있는 대화' 목록 (없으면 빈 목록)
     print(f.read_text() if f.exists() else "[]"); sys.exit(0)
 prompt = sys.stdin.read() if "-p" in args else ""
-n_file = d / "count"
-n = int(n_file.read_text()) + 1 if n_file.exists() else 1
-n_file.write_text(str(n))
-with open(d / "calls.jsonl", "a") as fh:
-    fh.write(json.dumps({"args": args, "prompt": prompt,
-                         "env": sorted(k for k in os.environ if k.startswith(("CLAUDE", "CTXGRAPH", "ANTHROPIC")))}) + "\n")
+lock = d / "lock"                              # 요약 두 개가 동시에 돌 때 번호·기록이 엉키지 않게 (mkdir = 어느 OS 든 원자적)
+while True:
+    try:
+        os.mkdir(lock)
+        break
+    except FileExistsError:
+        time.sleep(0.01)
+try:
+    n_file = d / "count"
+    n = int(n_file.read_text()) + 1 if n_file.exists() else 1
+    n_file.write_text(str(n))
+    with open(d / "calls.jsonl", "a") as fh:
+        fh.write(json.dumps({"args": args, "prompt": prompt,
+                             "env": sorted(k for k in os.environ if k.startswith(("CLAUDE", "CTXGRAPH", "ANTHROPIC")))}) + "\n")
+finally:
+    os.rmdir(lock)
 if os.environ.get("FAKE_CLAUDE_FAIL") or (d / "fail").exists():
     print("boom", file=sys.stderr); sys.exit(1)
 print(f"<summary>SUMMARY {n}</summary>\n<delta>DELTA {n}</delta>")
@@ -58,7 +77,13 @@ class Sandbox:
         self.claude_dir = self.home / ".claude"
         self.projects = self.claude_dir / "projects"
         self.projects.mkdir(parents=True)
-        self.app_dir = self.home / "Library" / "Application Support" / "CtxGraph"
+        # 데이터 폴더는 OS 마다 기본 위치가 다르다 (Rust 판 paths::app_dir 와 같게)
+        if IS_WIN:
+            self.app_dir = self.home / "AppData" / "Roaming" / "CtxGraph"
+        elif IS_MAC:
+            self.app_dir = self.home / "Library" / "Application Support" / "CtxGraph"
+        else:
+            self.app_dir = self.home / ".local" / "share" / "ctxgraph"
         self.db_path = self.app_dir / "graph.sqlite"
         # 스크립트는 샌드박스 안 사본을 돌린다: 백그라운드 요약 작업의 명령줄에 샌드박스 경로가 들어가서
         # 끝날 때까지 기다릴 수 있고(pgrep), 훅 명령의 경로도 샌드박스 것이 된다
@@ -70,13 +95,21 @@ class Sandbox:
         self.fake = self.dir / "fakeclaude"
         self.fake.mkdir()
         (self.fake / "fake_claude.py").write_text(FAKE_CLAUDE)
-        claude = self.fake / "claude"
-        claude.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{self.fake / "fake_claude.py"}" "$@"\n')
-        claude.chmod(0o755)
+        if IS_WIN:
+            (self.fake / "claude.cmd").write_text(f'@"{sys.executable}" -X utf8 "{self.fake / "fake_claude.py"}" %*\r\n')
+            root = os.environ.get("SystemRoot", r"C:\Windows")
+            path = [str(self.fake), os.path.join(root, "System32"), root]
+        else:
+            claude = self.fake / "claude"
+            claude.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{self.fake / "fake_claude.py"}" "$@"\n')
+            claude.chmod(0o755)
+            path = [str(self.fake), "/usr/bin", "/bin"]
         env = {k: v for k, v in os.environ.items()
-               if not k.startswith(("CLAUDE", "CTXGRAPH", "ANTHROPIC", "PYTHON")) and k not in ("TERM_PROGRAM", "AI_AGENT")}
-        env.update(HOME=str(self.home), PATH=f"{self.fake}:/usr/bin:/bin", CTXGRAPH_LANG=lang,
+               if not k.startswith(("CLAUDE", "CTXGRAPH", "ANTHROPIC", "PYTHON", "XDG_")) and k not in ("TERM_PROGRAM", "AI_AGENT")}
+        env.update(HOME=str(self.home), PATH=os.pathsep.join(path), CTXGRAPH_LANG=lang,
                    TZ="UTC", LANG="C", FAKE_CLAUDE_DIR=str(self.fake))
+        if IS_WIN:      # Windows 의 홈·데이터 폴더는 HOME 이 아니라 이 둘을 본다
+            env.update(USERPROFILE=str(self.home), APPDATA=str(self.home / "AppData" / "Roaming"))
         self.env = env
 
     def close(self) -> None:
@@ -86,8 +119,8 @@ class Sandbox:
     # ── 실행 ──
     def run(self, *args: str, input: str | None = None, check: bool = True, env: dict | None = None,
             script: Path | None = None) -> subprocess.CompletedProcess:
-        r = subprocess.run([sys.executable, "-I", str(script or self.script), *args], input=input,
-                           capture_output=True, text=True, env={**self.env, **(env or {})}, timeout=60)
+        r = subprocess.run([*command(script or self.script), *args], input=input,
+                           capture_output=True, text=True, encoding="utf-8", env={**self.env, **(env or {})}, timeout=60)
         if check and r.returncode != 0:
             raise AssertionError(f"ctxgraph {' '.join(args)} → exit {r.returncode}\n{r.stdout}\n{r.stderr}")
         return r
@@ -177,15 +210,27 @@ class Sandbox:
     def wait_jobs(self, timeout: float = 20) -> None:
         """백그라운드 요약 작업(summarize-job·summarize)이 끝날 때까지"""
         end = time.time() + timeout
+        if IS_WIN:
+            ps = ("Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and "
+                  f"$_.CommandLine.Contains('{self.dir}') }} | ForEach-Object {{ $_.ProcessId }}")
+            look = ["powershell", "-NoProfile", "-Command", ps]
+        else:
+            look = ["pgrep", "-f", str(self.dir)]
         while time.time() < end:
-            r = subprocess.run(["pgrep", "-f", str(self.dir)], capture_output=True, text=True)
+            r = subprocess.run(look, capture_output=True, text=True)
             if not r.stdout.strip():
                 return
             time.sleep(0.2)
         raise AssertionError("background jobs did not finish")
 
     def normalize(self, text: str) -> str:
-        return text.replace(str(self.dir), "<SANDBOX>")
+        text = text.replace(str(self.dir), "<SANDBOX>")
+        return text.replace("\\", "/") if IS_WIN else text     # 정답 파일은 / 로 적혀 있다
+
+    def cli(self, script: Path | None = None) -> str:
+        """훅·스킬에 들어가는 실행 경로 (Windows 는 / 로 바꿔 넣는다)"""
+        s = str(script or self.script)
+        return s.replace("\\", "/") if IS_WIN else s
 
 
 # 기본 두 대화: A(알파) → B(베타)

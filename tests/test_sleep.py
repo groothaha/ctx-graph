@@ -9,10 +9,11 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 import unittest
 
-from support import Sandbox, compact
+from support import IS_WIN, Sandbox, compact
 
 HOUR = 3600
 S1 = "11111111-aaaa-4aaa-8aaa-111111111111"
@@ -34,7 +35,7 @@ class SleepTest(unittest.TestCase):
     def tearDown(self):
         for p in self.procs:
             try:
-                os.killpg(p.pid, 9)
+                p.kill() if IS_WIN else os.killpg(p.pid, 9)
             except OSError:
                 pass
             p.wait()
@@ -43,7 +44,7 @@ class SleepTest(unittest.TestCase):
     # ── 준비 ──
     def idle_pid(self) -> int:
         """아래에 도구 명령이 없는 진짜 프로세스 (Claude 자리)"""
-        p = subprocess.Popen(["/bin/sleep", "60"], start_new_session=True)
+        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
         self.procs.append(p)
         return p.pid
 
@@ -133,6 +134,7 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(out["sleep"], [])
         self.assertEqual(out["skip"], {S1: "busy", S2: "waiting", S3: "not-live"})
 
+    @unittest.skipIf(IS_WIN, "도구 셸(셸 스냅숏) 확인은 sh 가 있는 맥·리눅스에서")
     def test_running_tool_command_keeps_it_awake(self):
         self.talk(S1, self.now - 10 * HOUR)
         self.talk(S2, self.now - 10 * HOUR)
