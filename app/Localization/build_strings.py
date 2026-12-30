@@ -43,22 +43,25 @@ for lang in ("en", "ko"):
     table = dict(EN) if lang == "en" else {}
     table.update({k: (ko if lang == "ko" else en) for k, (ko, en) in EXPLICIT.items()})
     body = "".join(f'"{esc(k)}" = "{esc(v)}";\n' for k, v in sorted(table.items()))
-    if lang == "en":
-        from xml.sax.saxutils import escape as xesc
-        items = []
-        for k, (one, other) in sorted(PLURALS.items()):
-            spec = "lld"
-            pre = k.split("%lld")[0]
-            fmt = ("%@ · " if pre.startswith("%@") else "") + "%#@n@"
-            if pre.startswith("%@"):
-                one, other = one.split("%@ · ", 1)[1], other.split("%@ · ", 1)[1]
-            items.append(f"<key>{xesc(k)}</key><dict><key>NSStringLocalizedFormatKey</key><string>{xesc(fmt)}</string>"
-                         f"<key>n</key><dict><key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>"
-                         f"<key>NSStringFormatValueTypeKey</key><string>{spec}</string>"
-                         f"<key>one</key><string>{xesc(one)}</string><key>other</key><string>{xesc(other)}</string></dict></dict>")
-        (d / "Localizable.stringsdict").write_text(
-            '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
-            '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>' + "".join(items) + "</dict></plist>\n")
+    # 복수형 표는 ko 에도 만든다: 한국어 표에 그 키가 없으면 macOS 가 개발 언어(en)의 stringsdict 로 넘어가
+    # 한국어 화면에 영어("After 6 hours idle")가 나온다. ko 는 one·other 둘 다 키 그대로.
+    from xml.sax.saxutils import escape as xesc
+    items = []
+    for k, (one, other) in sorted(PLURALS.items()):
+        if lang == "ko":
+            one = other = k
+        spec = "lld"
+        pre = k.split("%lld")[0]
+        fmt = ("%@ · " if pre.startswith("%@") else "") + "%#@n@"
+        if pre.startswith("%@"):
+            one, other = one.split("%@ · ", 1)[1], other.split("%@ · ", 1)[1]
+        items.append(f"<key>{xesc(k)}</key><dict><key>NSStringLocalizedFormatKey</key><string>{xesc(fmt)}</string>"
+                     f"<key>n</key><dict><key>NSStringFormatSpecTypeKey</key><string>NSStringPluralRuleType</string>"
+                     f"<key>NSStringFormatValueTypeKey</key><string>{spec}</string>"
+                     f"<key>one</key><string>{xesc(one)}</string><key>other</key><string>{xesc(other)}</string></dict></dict>")
+    (d / "Localizable.stringsdict").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+        '"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>' + "".join(items) + "</dict></plist>\n")
     (d / "Localizable.strings").write_text("/* CtxGraph — build_strings.py 가 만듦 */\n" + body)
     usage = ("Controls Terminal to continue a conversation there." if lang == "en"
              else "대화를 터미널에서 이어서 열 때 Terminal 을 제어합니다.")
