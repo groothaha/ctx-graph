@@ -90,15 +90,19 @@ def main() -> None:
                  {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}})
             d.update(timestamp=ts, cwd=cwd, sessionId=sid)
             lines.append(json.dumps(d, ensure_ascii=False, separators=(",", ":")))
-        p.write_text("\n".join(lines) + "\n")
+        p.write_text("\n".join(lines) + "\n", encoding="utf-8")
         os.utime(p, (mtime, mtime))
         paths[key] = p
 
+    # USERPROFILE + CLAUDE_CONFIG_DIR too, so Windows reads the fake home instead of the real profile
     env = {**{k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "CTXGRAPH"))},
-           "HOME": str(home), "CTXGRAPH_HOME": str(data), "CTXGRAPH_LANG": lang}
+           "HOME": str(home), "USERPROFILE": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude"),
+           "CTXGRAPH_HOME": str(data), "CTXGRAPH_LANG": lang}
+    # CTXGRAPH_BIN = the compiled backend (crates/ctxgraph), like the tests; otherwise bin/ctxgraph.py
     script = os.environ.get("CTXGRAPH_SCRIPT") or str(ROOT / "bin" / "ctxgraph.py")
-    subprocess.run([sys.executable, "-I", script, "init"], env=env, check=True)
-    subprocess.run([sys.executable, "-I", script, "scan"], env=env, check=True, capture_output=True)
+    cli = [os.environ["CTXGRAPH_BIN"]] if os.environ.get("CTXGRAPH_BIN") else [sys.executable, "-I", script]
+    subprocess.run([*cli, "init"], env=env, check=True)
+    subprocess.run([*cli, "scan"], env=env, check=True, capture_output=True)
 
     con = sqlite3.connect(str(data / "graph.sqlite"))
     pos = {"api": (330, 190), "design": (330, 420), "web": (700, 300), "notes": (700, 520), "docs": (400, 300)}
@@ -124,7 +128,7 @@ def main() -> None:
     con.close()
     (out / "send-frontend.json").write_text(json.dumps(
         {"hook_event_name": "UserPromptSubmit", "session_id": IDS["web"], "prompt": t["prompt"],
-         "transcript_path": str(paths["web"]), "cwd": str(home / CWD["web"])}, ensure_ascii=False))
+         "transcript_path": str(paths["web"]), "cwd": str(home / CWD["web"])}, ensure_ascii=False), encoding="utf-8")
     print(f"demo ({lang}) → {out}\n  HOME={home} CFFIXED_USER_HOME={home} CTXGRAPH_HOME={data}")
 
 

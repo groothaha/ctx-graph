@@ -15,6 +15,12 @@ fn stored(con: &Connection) -> Option<String> {
         .flatten()
 }
 
+/// The fallback when neither CTXGRAPH_LANG nor settings.lang decides (the cross-platform app passes the OS
+/// language here). This process only, nothing is stored: a saved settings.lang still wins at the next connect.
+pub fn set_default(l: &str) {
+    set(if l.to_lowercase().starts_with("ko") { "ko" } else { "en" });
+}
+
 pub fn init_lang(con: Option<&Connection>) -> &'static str {
     if let Ok(env) = std::env::var("CTXGRAPH_LANG") {
         if !env.is_empty() {
