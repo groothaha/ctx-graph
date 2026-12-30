@@ -147,6 +147,8 @@ struct InspectorPanel: View {
             if let l = store.links.first(where: { $0.id == id }), let p = store.pair(l.src, l.dst) {
                 EdgeInspector(link: l, pair: p)
             }
+        case .agent(let id):
+            if let a = store.agent(id) { AgentInspector(agent: a) }
         case nil:
             ContentUnavailableView("선택한 항목 없음", systemImage: "cursorarrow.click",
                                    description: Text("노드나 연결선을 누르면 자세한 내용이 보여요."))
@@ -287,6 +289,11 @@ struct NodeInspector: View {
 
                 if !incoming.isEmpty {
                     InjectionPreviewSection(node: node)
+                }
+
+                if let list = store.agents[node.id], !list.isEmpty {
+                    Divider()
+                    AgentList(title: Text("부른 에이전트"), list: list)
                 }
 
                 // 작업 폴더는 실험 기능 (켜 둔 대화에서는 늘 보임)

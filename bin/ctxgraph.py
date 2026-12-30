@@ -19,6 +19,7 @@
   uninstall-hooks [--settings P]              우리 훅만 빼기 (백업 후). 스킬은 우리가 만든 것만 지움
   init                         스키마 생성
   scan [--json] [--q 검색어] [--limit N]   대화 목록 캐시 갱신
+  agents <sid>                       그 대화가 부른 서브에이전트 (JSON, 그래프에 있는 대화만)
   add <sid|current> [--x X --y Y]
   remove <sid|current>
   link <a> <b> [--both]        a → b (a 의 맥락을 b 에 넣음). --both 면 양방향
@@ -230,6 +231,26 @@ CREATE TABLE IF NOT EXISTS placements(
   added_at   REAL NOT NULL,
   PRIMARY KEY(session_id, space)
 );
+CREATE TABLE IF NOT EXISTS agents(
+  agent_id     TEXT PRIMARY KEY,
+  session_id   TEXT NOT NULL,
+  parent_agent TEXT,
+  kind         TEXT,
+  description  TEXT,
+  model        TEXT,
+  background   INTEGER NOT NULL DEFAULT 0,
+  finished     INTEGER NOT NULL DEFAULT 0,
+  interrupted  INTEGER NOT NULL DEFAULT 0,
+  started_at   REAL,
+  last_at      REAL,
+  prompt       TEXT,
+  report       TEXT,
+  path         TEXT NOT NULL,
+  mtime        REAL NOT NULL,
+  size         INTEGER NOT NULL,
+  meta_mtime   REAL
+);
+CREATE INDEX IF NOT EXISTS agents_session ON agents(session_id);
 """
 
 
@@ -830,12 +851,174 @@ def sleep_candidates(sids: list[str], hours: float, now: float | None = None) ->
         if not isinstance(s.get("pid"), int) or shells.get(int(s["pid"]), 1):
             out["skip"][sid] = "tool-running"
             continue
+        if t and running_agents(t, now):
+            out["skip"][sid] = "agent-running"       # 백그라운드 에이전트는 이 Claude 안에서 돈다
+            continue
         sched = last_schedule_at(t) if t else None
         if sched and now - sched < SLEEP_SCHEDULE_WINDOW:
             out["skip"][sid] = "scheduled"
             continue
         out["sleep"].append(sid)
     return out
+
+
+# ── 서브에이전트 (그래프에서 대화 카드 밑 '에이전트' 배지) ──────────────────────
+# Claude Code 는 대화가 부른 에이전트마다 <기록 파일 이름>/subagents/agent-<id>.jsonl 과 .meta.json 을 남긴다.
+# meta 의 finished 는 끝나야 생긴다. 멈춘(TaskStop) 에이전트는 finished 없이 '[Request interrupted…' 로 끝난다.
+# 앱은 agents 표만 읽고, 실행 중인지는 부른 대화가 열려 있는지와 합쳐서 본다.
+
+AGENT_TAILS = (256 * 1024, 4 * 1024 * 1024)   # 보고·마지막 시각은 기록 끝에서 (못 찾으면 더 넓게)
+AGENT_PROMPT_MAX = 4000
+AGENT_REPORT_MAX = 8000
+AGENT_STALE = 86400          # 안 끝났어도 이만큼 기록이 없으면 실행 중으로 보지 않는다 (죽은 에이전트)
+INTERRUPT_MARK = "[Request interrupted"
+
+
+def subagent_dir(transcript: Path) -> Path:
+    return transcript.with_suffix("") / "subagents"
+
+
+def _block_text(c) -> str:
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "\n".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+def _agent_meta(p: Path) -> dict:
+    try:
+        d = json.loads(p.read_text())
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def _agent_head(path: Path) -> tuple[str | None, float | None]:
+    """(받은 지시, 시작 시각) — 첫 줄이 지시"""
+    try:
+        with open(path, "rb") as f:
+            o = json.loads(f.readline(2 * 1024 * 1024))
+    except (OSError, ValueError):
+        return None, None
+    if not isinstance(o, dict):
+        return None, None
+    text = _block_text((o.get("message") or {}).get("content")).strip() if o.get("type") == "user" else ""
+    return text or None, _iso_ts(o.get("timestamp"))
+
+
+def _agent_tail(path: Path, size: int) -> tuple[float | None, str | None, bool, str | None]:
+    """(마지막 메시지 시각, 마지막으로 쓴 글, 중단으로 끝났는지, 실제로 쓴 모델)"""
+    last_ts = report = model = None
+    interrupted = None              # 맨 끝 user/assistant 기록이 중단 표시인지
+    try:
+        with open(path, "rb") as f:
+            for n in AGENT_TAILS:
+                start = max(0, size - n)
+                f.seek(start)
+                lines = f.read(size - start).splitlines()
+                if start:
+                    lines = lines[1:]          # 중간에서 잘린 첫 줄
+                for line in reversed(lines):
+                    if b'"type":"user"' not in line and b'"type":"assistant"' not in line:
+                        continue
+                    try:
+                        o = json.loads(line)
+                    except ValueError:
+                        continue
+                    kind = o.get("type") if isinstance(o, dict) else None
+                    if kind not in ("user", "assistant"):
+                        continue
+                    m = o.get("message") if isinstance(o.get("message"), dict) else {}
+                    if last_ts is None:
+                        last_ts = _iso_ts(o.get("timestamp"))
+                    if interrupted is None:
+                        interrupted = kind == "user" and _block_text(m.get("content")).lstrip().startswith(INTERRUPT_MARK)
+                    if kind == "assistant":
+                        mid = m.get("model")
+                        if not model and isinstance(mid, str) and not mid.startswith("<"):
+                            model = mid
+                        if report is None:
+                            report = _block_text(m.get("content")).strip() or None
+                    if report is not None and model:
+                        break
+                if report is not None or start == 0:
+                    break
+    except OSError:
+        pass
+    return last_ts, report, bool(interrupted), model
+
+
+def running_agents(transcript: Path, now: float | None = None) -> int:
+    """이 대화 안에서 아직 도는 에이전트 수 (끝나지도 멈추지도 않았고, 하루 안에 기록이 있음)"""
+    now = time.time() if now is None else now
+    n = 0
+    try:
+        files = list(subagent_dir(transcript).glob("agent-*.jsonl"))
+    except OSError:
+        return 0
+    for f in files:
+        if _agent_meta(f.with_suffix(".meta.json")).get("finished"):
+            continue
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        if now - st.st_mtime >= AGENT_STALE:
+            continue
+        if not _agent_tail(f, st.st_size)[2]:
+            n += 1
+    return n
+
+
+def scan_agents(con) -> int:
+    """그래프에 있는 대화가 부른 에이전트를 agents 표에 (바뀐 파일만 다시 읽는다)"""
+    cached = {r["agent_id"]: r for r in
+              con.execute("SELECT agent_id, session_id, mtime, size, meta_mtime FROM agents")}
+    seen, changed = set(), 0
+    for n in con.execute("SELECT session_id, transcript_path FROM nodes").fetchall():
+        if not n["transcript_path"]:
+            continue
+        try:
+            files = list(subagent_dir(Path(n["transcript_path"])).glob("agent-*.jsonl"))
+        except OSError:
+            continue
+        for f in files:
+            aid = f.stem[len("agent-"):]
+            mp = f.with_suffix(".meta.json")
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            try:
+                mm = mp.stat().st_mtime
+            except OSError:
+                mm = None
+            if not aid or aid in seen:
+                continue
+            seen.add(aid)
+            old = cached.get(aid)
+            if (old and old["session_id"] == n["session_id"] and old["mtime"] == st.st_mtime
+                    and old["size"] == st.st_size and old["meta_mtime"] == mm):
+                continue
+            meta = _agent_meta(mp)
+            prompt, started = _agent_head(f)
+            last_ts, report, interrupted, model = _agent_tail(f, st.st_size)
+            desc = meta.get("description") if isinstance(meta.get("description"), str) else None
+            con.execute(
+                "INSERT OR REPLACE INTO agents(agent_id, session_id, parent_agent, kind, description, model,"
+                " background, finished, interrupted, started_at, last_at, prompt, report, path, mtime, size, meta_mtime)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (aid, n["session_id"], meta.get("parentAgentId") or None, meta.get("agentType") or "agent",
+                 one_line(desc or prompt or aid, 120), model or meta.get("model"),
+                 1 if meta.get("requestShape") == "background" else 0, 1 if meta.get("finished") else 0,
+                 1 if interrupted and not meta.get("finished") else 0, started, last_ts,
+                 prompt[:AGENT_PROMPT_MAX] if prompt else None, report[:AGENT_REPORT_MAX] if report else None,
+                 str(f), st.st_mtime, st.st_size, mm))
+            changed += 1
+    for aid in set(cached) - seen:
+        con.execute("DELETE FROM agents WHERE agent_id=?", (aid,))
+    return changed
 
 
 def scan(con) -> int:
@@ -877,6 +1060,7 @@ def scan(con) -> int:
             t = find_transcript(n["session_id"])
             if t:
                 con.execute("UPDATE nodes SET transcript_path=? WHERE session_id=?", (str(t), n["session_id"]))
+    scan_agents(con)
     set_health(con, "health_scan", scan_health(con))
     return changed
 
@@ -2010,6 +2194,16 @@ def main(argv: list[str]) -> int:
         else:
             total = con.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
             print(tr(f"대화 {total}개 (갱신 {changed}개)", f"{total} conversations ({changed} updated)"))
+        return 0
+    if cmd == "agents":
+        if not args:
+            print("usage: ctxgraph.py agents <sid>", file=sys.stderr)
+            return 2
+        scan_agents(con)
+        rows = con.execute("SELECT * FROM agents WHERE session_id LIKE ? ORDER BY started_at, agent_id",
+                           (args[0] + "%",)).fetchall()
+        print(json.dumps([{k: r[k] for k in r.keys() if k not in ("prompt", "report")} for r in rows],
+                         ensure_ascii=False, indent=1))
         return 0
     if cmd == "add":
         if not args:

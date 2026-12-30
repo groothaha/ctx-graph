@@ -201,6 +201,39 @@ struct Place: Identifiable, Hashable {
 enum Selection: Equatable {
     case node(String)
     case edge(String)
+    case agent(String)
+}
+
+/// 대화가 부른 서브에이전트 (agents 표 — ctxgraph.py scan 이 그래프에 있는 대화의 subagents/ 를 읽어 채움).
+/// 받은 지시·보고 글은 길어서 인스펙터가 따로 읽는다 (GraphStore.agentDetail).
+struct AgentInfo: Identifiable, Equatable {
+    enum State { case running, stopped, done }
+    /// 안 끝났어도 이만큼 기록이 없으면 실행 중으로 보지 않는다 (ctxgraph.py AGENT_STALE 과 같게)
+    static let stale: Double = 86400
+
+    let id: String
+    let sessionID: String          // 부른 대화
+    let parentAgent: String?       // 에이전트가 부른 에이전트면 그 에이전트
+    let kind: String               // general-purpose, web-fetch, Explore, fork …
+    let description: String
+    let model: String?
+    let background: Bool
+    let finished: Bool             // meta 의 finished (끝나야 생김)
+    let interrupted: Bool          // 멈춤(TaskStop 등)으로 끝남
+    let startedAt: Double?
+    let lastAt: Double?
+    let mtime: Double
+    let path: String
+
+    var isWebFetch: Bool { kind == "web-fetch" }
+    var kindLabel: String { kind == "general-purpose" ? "general" : kind }
+
+    /// 부른 대화의 Claude 가 꺼져 있으면 그 안에서 돌던 에이전트도 끝난 것
+    func state(parentLive: Bool, now: Double) -> State {
+        if finished { return .done }
+        if interrupted || !parentLive || now - mtime >= Self.stale { return .stopped }
+        return .running
+    }
 }
 
 enum Fmt {

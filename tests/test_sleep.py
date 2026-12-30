@@ -152,6 +152,38 @@ class SleepTest(unittest.TestCase):
         self.assertEqual(out["sleep"], [S3])
         self.assertEqual(out["skip"], {S1: "scheduled", S2: "scheduled"})
 
+    def subagent(self, sid: str, aid: str, finished: bool = False, interrupted: bool = False,
+                 age: float = 0) -> None:
+        """대화 안에서 부른 에이전트 (백그라운드). age = 기록이 마지막으로 바뀐 뒤 지난 시간"""
+        d = self.sb.projects / re.sub(r"[^A-Za-z0-9]", "-", "/tmp/x") / sid / "subagents"
+        d.mkdir(parents=True, exist_ok=True)
+        lines = [compact({"type": "user", "isSidechain": True, "message": {"role": "user", "content": "go"},
+                          "timestamp": iso(self.now - age - 60)})]
+        if interrupted:
+            lines.append(compact({"type": "user", "isSidechain": True, "timestamp": iso(self.now - age),
+                                  "message": {"role": "user", "content": [
+                                      {"type": "text", "text": "[Request interrupted by user for tool use]"}]}}))
+        f = d / f"agent-{aid}.jsonl"
+        f.write_text("\n".join(lines) + "\n")
+        os.utime(f, (self.now - age, self.now - age))
+        meta = {"agentType": "general-purpose", "requestShape": "background"}
+        if finished:
+            meta["finished"] = True
+        (d / f"agent-{aid}.meta.json").write_text(json.dumps(meta))
+
+    def test_running_background_agent_keeps_it_awake(self):
+        # 마지막 메시지는 10시간 전이어도, 그 대화가 띄운 에이전트가 아직 돌면 (도구 대기 중이라 기록이 조용해도)
+        for sid in (S1, S2, S3):
+            self.talk(sid, self.now - 10 * HOUR)
+            self.live(sid)
+        self.subagent(S1, "run1", age=2 * HOUR)
+        self.subagent(S2, "done1", finished=True)
+        self.subagent(S2, "stop1", interrupted=True)
+        self.subagent(S3, "dead1", age=30 * HOUR)          # 하루 넘게 기록 없음 = 죽은 것으로
+        out = self.candidates(S1, S2, S3)
+        self.assertEqual(sorted(out["sleep"]), sorted([S2, S3]))
+        self.assertEqual(out["skip"], {S1: "agent-running"})
+
     def test_hours_is_required(self):
         r = self.sb.run("sleep-candidates", S1, check=False)
         self.assertEqual(r.returncode, 2)

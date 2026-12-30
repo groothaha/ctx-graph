@@ -289,6 +289,19 @@ struct HookSettings: View {
                     .foregroundStyle(.secondary)
             }
             Section {
+                Toggle("대화가 부른 에이전트 보이기", isOn: Binding(get: { store.showAgents },
+                                                         set: { store.setSetting("show_agents", $0 ? "1" : "0") }))
+                Toggle("web-fetch 에이전트도 목록에 넣기", isOn: Binding(get: { store.agentsWebFetch },
+                                                              set: { store.setSetting("agents_webfetch", $0 ? "1" : "0") }))
+                    .disabled(!store.showAgents)
+            } header: {
+                Text("에이전트")
+            } footer: {
+                Text("대화 카드 밑에 그 대화가 부른 서브에이전트 수를 배지로 보여요. 배지를 누르면 펼쳐지고, 실행 중인 에이전트는 접혀 있어도 보여요. 에이전트를 누르면 받은 지시와 보고를 볼 수 있어요. 페이지 하나를 읽고 끝나는 web-fetch 에이전트는 기본으로 개수만 보여요.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Section {
                 Toggle("실험 기능 보이기", isOn: Binding(get: { store.experimental },
                                                      set: { store.setSetting("experimental", $0 ? "1" : "0") }))
             } footer: {

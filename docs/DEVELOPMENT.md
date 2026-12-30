@@ -119,6 +119,7 @@ Quit test instances by PID, not by name. Terminal tabs opened in a test instance
 | `CTXGRAPH_TEST_EVENTS=1` | accept mouse events posted to the PID (`CGEvent.postToPid`) and `<data>/snap-request` |
 | `CTXGRAPH_OPEN_SETTINGS=1`, `CTXGRAPH_SETTINGS_TAB=hooks\|models\|keys\|terminal` | open Settings on launch |
 | `CTXGRAPH_SELECT=<id prefix>`, `CTXGRAPH_SELECT_EDGE=<a>,<b>`, `CTXGRAPH_OPEN=<ids>`, `CTXGRAPH_NEW=<dir>` | select / open things on launch |
+| `CTXGRAPH_EXPAND_AGENTS=1`, `CTXGRAPH_SELECT_AGENT=<id prefix>` | expand every agent badge / select a subagent on launch |
 | `CTXGRAPH_SLOWMO=6` | slow the arrival animation down |
 | `CTXGRAPH_MUTE_BELL=1` | log terminal bells to stderr instead of playing them |
 | `CTXGRAPH_DEBUG=1` | debug log on stderr (`open --stderr <file>`) |

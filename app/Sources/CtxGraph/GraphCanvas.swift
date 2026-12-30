@@ -248,6 +248,15 @@ struct GraphCanvas: View {
                 }
             }
 
+            // 대화가 부른 에이전트: 카드 밑에 매달린 배지와 (펼치면) 에이전트 줄
+            if store.showAgents {
+                ForEach(store.nodes) { n in
+                    if let list = store.agents[n.id], !list.isEmpty {
+                        AgentStack(sessionID: n.id, list: list, card: Layout.frame(at: toView(pt(n))))
+                    }
+                }
+            }
+
             // 선택한 연결의 양끝 손잡이 (노드 위에 그려야 잡힌다).
             // 끄는 동안에도 같은 뷰가 남아 있어야 제스처가 끊기지 않으므로, 숨기지 않고 마우스를 따라가게 한다.
             if case .edge(let id) = store.selection,

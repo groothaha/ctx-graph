@@ -45,6 +45,14 @@ final class GraphStore: ObservableObject {
     var skipPermissions: Bool { settings["skip_permissions"] == "1" }
     /// 안 쓰는 대화 잠재우기: 마지막 메시지 후 이만큼(시간) 쉬면 Claude 를 끝내 둔다. 0 = 끔
     var sleepHours: Double { Double(settings["sleep_idle_hours"] ?? "") ?? 0 }
+    /// 대화가 부른 서브에이전트를 카드 밑 배지로 (기본 켬)
+    var showAgents: Bool { settings["show_agents"] != "0" }
+    /// web-fetch 에이전트(페이지 하나 읽고 끝)도 목록에 — 끄면 배지에 개수만 (기본 끔)
+    var agentsWebFetch: Bool { settings["agents_webfetch"] == "1" }
+    /// 대화 → 그 대화가 부른 에이전트 (시작 순서)
+    @Published private(set) var agents: [String: [AgentInfo]] = [:]
+    /// 배지를 펼친 대화 (앱을 다시 켜면 다시 접힘)
+    @Published var expandedAgents: Set<String> = []
     @Published private(set) var models: [ModelProfile] = []
     @Published private(set) var settings: [String: String] = [:]
     @Published private(set) var keyStatus: [String: Bool] = [:]
@@ -170,6 +178,11 @@ final class GraphStore: ObservableObject {
         if let dir = env["CTXGRAPH_NEW"] { terminals?.openNew(cwd: dir, model: env["CTXGRAPH_NEW_MODEL"]) }
 
         await rescan()
+        // 화면 점검용: CTXGRAPH_EXPAND_AGENTS=1 이면 에이전트 배지를 모두 펼치고, CTXGRAPH_SELECT_AGENT=<앞부분> 이면 그 에이전트 선택
+        if env["CTXGRAPH_EXPAND_AGENTS"] == "1" { expandedAgents = Set(agents.keys) }
+        if let pre = env["CTXGRAPH_SELECT_AGENT"], let a = agents.values.joined().first(where: { $0.id.hasPrefix(pre) }) {
+            selection = .agent(a.id)
+        }
     }
 
     func rescan() async {
@@ -329,6 +342,7 @@ final class GraphStore: ObservableObject {
             if l.src < l.dst { ps[index[key]!].ab = true } else { ps[index[key]!].ba = true }
         }
         reloadPlaces()
+        reloadAgents(db)
         if sp != spaces { spaces = sp }
         if ns != allNodes { allNodes = ns }
         if ls != links { links = ls }
@@ -362,8 +376,55 @@ final class GraphStore: ObservableObject {
         if case .edge(let id) = selection, !vl.contains(where: { $0.id == id }), !gl.contains(where: { $0.id == id }) { selection = nil }
         switch selection {
         case .node(let id) where !here.contains(id): selection = nil
+        case .agent(let id) where agent(id).map({ !here.contains($0.sessionID) }) ?? true: selection = nil
         default: break
         }
+    }
+
+    // MARK: 서브에이전트
+
+    private func reloadAgents(_ db: SQLiteDB) {
+        var by: [String: [AgentInfo]] = [:]
+        db.query("""
+            SELECT agent_id, session_id, parent_agent, kind, description, model, background, finished, interrupted,
+                   started_at, last_at, mtime, path
+            FROM agents ORDER BY started_at, agent_id
+            """) { r in
+            guard let id = r.text(0), let sid = r.text(1) else { return }
+            by[sid, default: []].append(AgentInfo(
+                id: id, sessionID: sid, parentAgent: r.text(2), kind: r.text(3) ?? "agent",
+                description: r.text(4) ?? id, model: r.text(5), background: r.int(6) != 0, finished: r.int(7) != 0,
+                interrupted: r.int(8) != 0, startedAt: r.double(9), lastAt: r.double(10), mtime: r.double(11) ?? 0,
+                path: r.text(12) ?? ""))
+        }
+        if by != agents { agents = by }
+    }
+
+    func agent(_ id: String) -> AgentInfo? {
+        for list in agents.values { if let a = list.first(where: { $0.id == id }) { return a } }
+        return nil
+    }
+
+    func agentState(_ a: AgentInfo, now: Double = Date().timeIntervalSince1970) -> AgentInfo.State {
+        a.state(parentLive: sessionIndex[a.sessionID]?.liveStatus != nil, now: now)
+    }
+
+    struct AgentDetail: Equatable {
+        let prompt: String?
+        let report: String?
+    }
+
+    /// 받은 지시와 마지막 글 (길어서 2초 새로고침에는 안 넣음)
+    func agentDetail(_ id: String) -> AgentDetail? {
+        var d: AgentDetail?
+        db?.query("SELECT prompt, report FROM agents WHERE agent_id=?", [id]) { r in
+            d = AgentDetail(prompt: r.text(0), report: r.text(1))
+        }
+        return d
+    }
+
+    func toggleAgents(_ sid: String) {
+        if expandedAgents.contains(sid) { expandedAgents.remove(sid) } else { expandedAgents.insert(sid) }
     }
 
     /// 흐린 카드 자리: 연결된 이 공간 카드들의 가운데에서, 맥락을 보내는 쪽이면 위로 받는 쪽이면 아래로 한 줄.
@@ -1068,7 +1129,7 @@ final class GraphStore: ObservableObject {
         case .edge(let id):
             if let l = links.first(where: { $0.id == id }) { unlink(l.src, l.dst) }
             selection = nil
-        case nil: break
+        case .agent, nil: break
         }
     }
 
