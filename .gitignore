@@ -14,3 +14,4 @@ design/
 # 릴리스 산출물·공개 글 초안 (저장소에 넣지 않음)
 dist/
 launch-drafts/
+crates/ctxgraph-app/binaries/

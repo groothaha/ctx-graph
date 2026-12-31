@@ -100,18 +100,6 @@ jobs:
         run: |
           (cd crates/ctxgraph && cargo build --release --locked)
           (cd crates/ctxgraph-app && cargo build --release --locked)
-      - name: Package the app and its CLI side by side (for the gate job)
-        if: runner.os != 'macOS'
-        run: |
-          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
-          mkdir -p "$RUNNER_TEMP/pkg"
-          cp "crates/ctxgraph-app/target/release/ctxgraph-app$EXT" "crates/ctxgraph/target/release/ctxgraph$EXT" "$RUNNER_TEMP/pkg/"
-      - uses: actions/upload-artifact@v4
-        if: runner.os != 'macOS'
-        with:
-          name: ctxgraph-${{ runner.os }}
-          path: ${{ runner.temp }}/pkg
-          retention-days: 3
       - name: Read the demo graph (no window)
         run: |
           EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
@@ -385,12 +373,10 @@ jobs:
           python tools/settings_parity.py --mac "$RUNNER_TEMP/CtxGraph.app" \
             --app "$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app" --work "$RUNNER_TEMP/settings-parity"
 
-  gate:
-    # the step-4 gate: a fresh Windows / Linux machine with only the packaged app and its ctxgraph CLI (no Mac app,
-    # no Rust, and no Python for the app or its hooks). In the app: turn on context linking from the start guide, drag
-    # two conversations onto the graph, link them, summarize one; then Claude Code's hook brings that summary into the
-    # other. A trap python on PATH (Linux, which ships one) or a PATH without any (Windows) shows nothing used Python.
-    needs: cross
+  package:
+    # the installers people download (step 5b): Windows, a per-user setup .exe (NSIS); Linux, .deb and AppImage.
+    # tauri.bundle.conf.json bundles the ctxgraph CLI next to the app (externalBin) only here: tauri-build copies a
+    # bundled program in at compile time, so in tauri.conf.json every build would need it.
     strategy:
       fail-fast: false
       matrix:
@@ -399,27 +385,100 @@ jobs:
     defaults:
       run:
         shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo --version
+      - name: Linux packages (WebKitGTK, and patchelf for the AppImage)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev patchelf
+      - name: Build the installers
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"   # linuxdeploy is itself an AppImage; runners have no FUSE
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          (cd crates/ctxgraph && cargo build --release --locked)
+          TRIPLE=$(rustc -vV | sed -n 's/^host: //p')
+          mkdir -p crates/ctxgraph-app/binaries
+          cp "crates/ctxgraph/target/release/ctxgraph$EXT" "crates/ctxgraph-app/binaries/ctxgraph-$TRIPLE$EXT"
+          if [ "$RUNNER_OS" = Windows ]; then B=nsis; else B=deb,appimage; fi
+          cd crates/ctxgraph-app
+          npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles "$B" --config tauri.bundle.conf.json -- --locked
+          mkdir -p "$RUNNER_TEMP/installers"
+          find target/release/bundle -type f \( -name '*-setup.exe' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} "$RUNNER_TEMP/installers/" \;
+          ls -la "$RUNNER_TEMP/installers"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ runner.os }}
+          path: ${{ runner.temp }}/installers
+          retention-days: 7
+
+  gate:
+    # the step-4 gate, on the real installers: a fresh Windows / Linux machine with only CtxGraph installed (no Mac
+    # app, no Rust, and no Python for the app or its hooks). In the app: turn on context linking from the start
+    # guide, drag two conversations onto the graph, link them, summarize one; then the app is uninstalled (or the
+    # AppImage's temporary folder is gone) and Claude Code's hook must still bring that summary into the other.
+    # A trap python on PATH (Linux, which ships one) or a PATH without any (Windows) shows nothing used Python.
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, kind: nsis }
+          - { os: ubuntu-latest, kind: deb }
+          - { os: ubuntu-latest, kind: appimage }
+    name: gate (${{ matrix.kind }})
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     env:
       PYTHONUTF8: "1"
+      KIND: ${{ matrix.kind }}
     steps:
       - uses: actions/checkout@v5      # the stand-in claude and the test setup only
       - uses: actions/download-artifact@v4
         with:
-          name: ctxgraph-${{ runner.os }}
-          path: ${{ runner.temp }}/CtxGraph
-      - name: Runtime libraries (what a Linux package would depend on)
-        if: runner.os == 'Linux'
+          name: installers-${{ runner.os }}
+          path: ${{ runner.temp }}/installers
+      - name: Install
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-0 libxdo3 xvfb
+          I="$RUNNER_TEMP/installers"
+          ls -la "$I"
+          case "$KIND" in
+            nsis)
+              MSYS_NO_PATHCONV=1 "$(ls "$I"/*-setup.exe)" /S   # Git Bash would turn /S into a drive path
+              DIR="$(cygpath -u "$LOCALAPPDATA")/CtxGraph"
+              ls -la "$DIR"
+              APP=$(ls "$DIR"/*.exe | grep -v -i -e '/uninstall.exe$' -e '/ctxgraph.exe$' | head -1)
+              CLI="$DIR/ctxgraph.exe" ;;
+            deb)
+              sudo apt-get update
+              sudo apt-get install -y "$(ls "$I"/*.deb)" xvfb
+              PKGNAME=$(dpkg-deb -f "$(ls "$I"/*.deb)" Package)
+              dpkg -L "$PKGNAME" | grep /bin/
+              APP=$(dpkg -L "$PKGNAME" | grep '/bin/' | grep -v '/ctxgraph$' | head -1)
+              CLI=$(dpkg -L "$PKGNAME" | grep '/bin/ctxgraph$')
+              ldd "$APP" | grep 'not found' && exit 1
+              echo "PKGNAME=$PKGNAME" >> "$GITHUB_ENV" ;;
+            appimage)
+              sudo apt-get update
+              sudo apt-get install -y xvfb
+              APP=$(ls "$I"/*.AppImage); chmod +x "$APP"
+              (cd "$RUNNER_TEMP" && "$APP" --appimage-extract usr/bin/ctxgraph > /dev/null)   # to compare with the copy
+              CLI="$RUNNER_TEMP/squashfs-root/usr/bin/ctxgraph"
+              echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV" ;;   # unpacks to a temporary folder, removed on exit
+          esac
+          [ -f "$APP" ] && [ -f "$CLI" ]
+          echo "APP=$APP" >> "$GITHUB_ENV"; echo "CLI=$CLI" >> "$GITHUB_ENV"
       - name: Hooks on, two conversations linked, the summary comes back — all in the app
         timeout-minutes: 8
         run: |
-          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
-          PKG="$RUNNER_TEMP/CtxGraph"
-          chmod +x "$PKG"/* || true
-          APP="$PKG/ctxgraph-app$EXT"; CLI="$PKG/ctxgraph$EXT"
-          [ "$RUNNER_OS" = Linux ] && ldd "$APP" | grep 'not found' && exit 1
           D="$RUNNER_TEMP/gate"
           read -r ALPHA BETA < <(python crates/ctxgraph-app/tools/gate/fixture.py "$D" | tr -d '\r')   # Windows prints CRLF
           mkdir -p "$D/bin" "$D/trap"
@@ -469,9 +528,16 @@ jobs:
           assert cmds and all("python" not in c.lower() and "ctxgraph.py" not in c for c in cmds), cmds
           open(os.path.join(D, "hook-command.txt"), "w", encoding="utf-8").write(s["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])
           PY
-          # the app's folder moves away (an AppImage unmounts when it quits; an update replaces the folder),
-          # then Claude Code runs the hook through bash (Git Bash on Windows) with the prompt JSON on stdin
-          mv "$PKG" "$PKG.moved"
+          # the installed app goes away (the AppImage's folder already has), then Claude Code runs the hook through
+          # bash (Git Bash on Windows) with the prompt JSON on stdin
+          case "$KIND" in
+            nsis)  # _?= runs the uninstaller in place, so this waits for it
+              DIR=$(dirname "$CLI"); W=$(cygpath -w "$DIR")
+              MSYS_NO_PATHCONV=1 "$DIR/uninstall.exe" /S "_?=$W"
+              [ ! -e "$CLI" ] || { echo "uninstall left $CLI"; exit 1; } ;;
+            deb) sudo apt-get remove -y "$PKGNAME"; [ ! -e "$CLI" ] ;;
+            appimage) mv "$APP" "$APP.moved" ;;
+          esac
           CMD=$(cat "$D/hook-command.txt")
           ( export PATH="$P" HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data"
             bash -c "$CMD" < "$D/prompt-beta.json" > "$D/hook-out.json" )
