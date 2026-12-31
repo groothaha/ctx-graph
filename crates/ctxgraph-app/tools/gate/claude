@@ -1,0 +1,18 @@
+#!/bin/sh
+# Stand-in for Claude Code in the step-4 gate (no Python): what the app and the hook ask of `claude`.
+#   claude --version         a version line (the start guide checks Claude Code is there)
+#   claude agents --json     no conversations open in other terminals
+#   claude -p ...            the summarizer: reads the transcript prompt, answers in the requested tag format
+case "$1" in
+  --version) echo "2.1.0 (Claude Code)"; exit 0 ;;
+  agents) echo "[]"; exit 0 ;;
+esac
+for a in "$@"; do
+  if [ "$a" = "-p" ]; then
+    cat > /dev/null
+    echo "<summary>Alpha settled the session design: httpOnly refresh cookie, 15 minute access token (gate-marker-42).</summary>"
+    exit 0
+  fi
+done
+echo "stand-in claude: $*"
+cat > /dev/null

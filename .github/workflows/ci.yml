@@ -100,6 +100,18 @@ jobs:
         run: |
           (cd crates/ctxgraph && cargo build --release --locked)
           (cd crates/ctxgraph-app && cargo build --release --locked)
+      - name: Package the app and its CLI side by side (for the gate job)
+        if: runner.os != 'macOS'
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          mkdir -p "$RUNNER_TEMP/pkg"
+          cp "crates/ctxgraph-app/target/release/ctxgraph-app$EXT" "crates/ctxgraph/target/release/ctxgraph$EXT" "$RUNNER_TEMP/pkg/"
+      - uses: actions/upload-artifact@v4
+        if: runner.os != 'macOS'
+        with:
+          name: ctxgraph-${{ runner.os }}
+          path: ${{ runner.temp }}/pkg
+          retention-days: 3
       - name: Read the demo graph (no window)
         run: |
           EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
@@ -369,6 +381,105 @@ jobs:
         run: |
           python tools/settings_parity.py --mac "$RUNNER_TEMP/CtxGraph.app" \
             --app "$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app" --work "$RUNNER_TEMP/settings-parity"
+
+  gate:
+    # the step-4 gate: a fresh Windows / Linux machine with only the packaged app and its ctxgraph CLI (no Mac app,
+    # no Rust, and no Python for the app or its hooks). In the app: turn on context linking from the start guide, drag
+    # two conversations onto the graph, link them, summarize one; then Claude Code's hook brings that summary into the
+    # other. A trap python on PATH (Linux, which ships one) or a PATH without any (Windows) shows nothing used Python.
+    needs: cross
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v5      # the stand-in claude and the test setup only
+      - uses: actions/download-artifact@v4
+        with:
+          name: ctxgraph-${{ runner.os }}
+          path: ${{ runner.temp }}/CtxGraph
+      - name: Runtime libraries (what a Linux package would depend on)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 libxdo3 xvfb
+      - name: Hooks on, two conversations linked, the summary comes back — all in the app
+        timeout-minutes: 8
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          PKG="$RUNNER_TEMP/CtxGraph"
+          chmod +x "$PKG"/* || true
+          APP="$PKG/ctxgraph-app$EXT"; CLI="$PKG/ctxgraph$EXT"
+          [ "$RUNNER_OS" = Linux ] && ldd "$APP" | grep 'not found' && exit 1
+          D="$RUNNER_TEMP/gate"
+          read -r ALPHA BETA < <(python crates/ctxgraph-app/tools/gate/fixture.py "$D")
+          mkdir -p "$D/bin" "$D/trap"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp crates/ctxgraph-app/tools/gate/claude.cmd "$D/bin/"
+            # no folder that holds a python.exe (the tool cache, the WindowsApps stubs)
+            P="$D/bin"; set -f; IFS=:
+            for dir in $PATH; do ls "$dir"/python*.exe > /dev/null 2>&1 || P="$P:$dir"; done
+            unset IFS; set +f
+          else
+            cp crates/ctxgraph-app/tools/gate/claude "$D/bin/"; chmod +x "$D/bin/claude"
+            for n in python python3; do
+              printf '#!/bin/sh\necho "$0 $*" >> "%s"\nexit 1\n' "$D/trap/calls.log" > "$D/trap/$n"; chmod +x "$D/trap/$n"
+            done
+            P="$D/trap:$D/bin:$PATH"
+          fi
+          echo "$P" > "$D/path.txt"
+          RUN=()
+          if [ "$RUNNER_OS" = Linux ]; then RUN=(xvfb-run -a); export WEBKIT_DISABLE_DMABUF_RENDERER=1; fi
+          ACT='wait:6000;;press:#empty [data-act="hooks-on"];;wait:5000'
+          ACT="$ACT;;drag:row|$ALPHA|330|300;;wait:1500;;drag:row|$BETA|330|560;;wait:1500;;drag:link|$ALPHA|$BETA;;wait:1500"
+          ACT="$ACT;;menu:node:$ALPHA|summarize;;wait:6000;;dump"
+          ( export PATH="$P" HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" \
+                   CTXGRAPH_LANG=en CTXGRAPH_WINDOW_SIZE=1400x860 CTXGRAPH_TEST_DUMP="$D/gate.json" CTXGRAPH_TEST_ACTIONS="$ACT"
+            "${RUN[@]}" "$APP" )
+          python - "$D" "$CLI" "$ALPHA" "$BETA" <<'PY'
+          import json, os, sqlite3, sys
+          D, cli, alpha, beta = sys.argv[1:]
+          d = json.load(open(os.path.join(D, "gate.json"), encoding="utf-8"))
+          st = d["setup"]["status"] or {}
+          print("setup", {k: st.get(k) for k in ("installed", "ok", "owner", "cli", "skill")}, "errors", d["errors"])
+          assert d["errors"] == [], d["errors"]
+          assert st.get("installed") and st.get("ok") and os.path.samefile(st["cli"], cli), st   # the packaged CLI
+          con = sqlite3.connect(os.path.join(D, "data", "graph.sqlite"))
+          nodes = {s: summ for s, summ in con.execute("SELECT session_id, summary FROM nodes")}
+          links = set(con.execute("SELECT src, dst FROM links"))
+          print("nodes", {s[:4]: (v or "")[:60] for s, v in nodes.items()}, "links", [(a[:4], b[:4]) for a, b in links])
+          assert set(nodes) == {alpha, beta}, nodes                 # both dragged onto the graph
+          assert (alpha, beta) in links, links                      # Alpha's context goes to Beta
+          assert "gate-marker-42" in (nodes[alpha] or ""), nodes   # summarized through claude -p
+          s = json.load(open(os.path.join(D, "home", ".claude", "settings.json"), encoding="utf-8"))
+          cmds = [h["command"] for ev in s["hooks"].values() for g in ev for h in g["hooks"]]
+          print("hook commands", cmds)
+          assert cmds and all("python" not in c.lower() and "ctxgraph.py" not in c for c in cmds), cmds
+          open(os.path.join(D, "hook-command.txt"), "w", encoding="utf-8").write(s["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])
+          PY
+          # Claude Code runs the hook through bash (Git Bash on Windows) with the prompt JSON on stdin
+          CMD=$(cat "$D/hook-command.txt")
+          ( export PATH="$P" HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data"
+            bash -c "$CMD" < "$D/prompt-beta.json" > "$D/hook-out.json" )
+          python - "$D" <<'PY'
+          import json, os, sys
+          D = sys.argv[1]
+          out = json.load(open(os.path.join(D, "hook-out.json"), encoding="utf-8"))
+          ctx = out["hookSpecificOutput"]["additionalContext"]
+          print(ctx[:800])
+          assert "Session design" in ctx and "gate-marker-42" in ctx, "Alpha's summary did not reach Beta"
+          trap = os.path.join(D, "trap", "calls.log")
+          assert not os.path.exists(trap), open(trap, encoding="utf-8").read()   # nothing ran Python
+          path = open(os.path.join(D, "path.txt"), encoding="utf-8").read().strip()
+          print("PATH for the app and the hook:", path)
+          print("gate passed")
+          PY
 
   app:
     # 기본 Xcode(macos-15) 와 가장 새 Xcode(macos-26) 둘 다로 빌드 — 새 SDK·Swift 에서 깨지는 걸 먼저 알게
