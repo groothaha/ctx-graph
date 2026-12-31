@@ -155,7 +155,7 @@ The hover coordinates depend on the layout; find a point on the line in a snapsh
 
 ## The cross-platform app (crates/ctxgraph-app)
 
-Steps 2 to 4c of the plan: the same graph, inspector, workspaces and search as the Mac app, terminal tabs, the first-run setup (Claude Code hooks), graph editing and settings. Look and rules follow the Swift code file by file, so when you change how the Mac app draws or words something, change the matching JS module too.
+Steps 2 to 4d of the plan: the same graph, inspector, workspaces and search as the Mac app, terminal tabs, the first-run setup (Claude Code hooks), graph editing, settings, putting idle conversations to sleep, and agents. Look and rules follow the Swift code file by file, so when you change how the Mac app draws or words something, change the matching JS module too.
 
 ```sh
 cd crates/ctxgraph-app && cargo build --release      # Rust 1.94+; Linux also needs libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev
@@ -202,6 +202,13 @@ Settings (`crates/ctxgraph/src/settings.rs`, `src/prefs.rs`, `ui/js/settings.js`
 - The folder picker is `tauri-plugin-dialog` (the reason for Rust 1.94+).
 - Screen checks: `settings:<tab>` opens the window on a tab, `settings!` closes it; `setting:<key>|<value>`, `savemodel:<id>|<name>|<provider>|<model>|<small>|<url>|<sort>`, `delmodel:<id>`, `setkey:<name>|<key>`, `addplace:<path>[|<id>]`, `renameplace:<path>|<name>`, `removeplace:<path>`, `limited:<id>|0/1`, `strict:<id>|0/1`, `folder:<id>|<path>|0/1` — the same names the Mac app's runner takes, where `settingsview:<file>` writes what it read. The dump gains `prefs` (what the window would show: models with whether each is ready, saved keys, folders with use counts, each conversation's sandbox key) and `termFont`.
 - CI changes settings by clicking and typing in the window and the inspector on all three OSes, and checks the rows, `keys.json` and its mode, and that D2Coding loaded. On macOS `tools/settings_parity.py` runs one sequence of settings steps in each app on two copies of the demo graph: the rows must match, and each app must read the other's copy the same way it reads its own.
+
+Idle conversations and agents (`ui/js/terms.js`, `ctxgraph::sleep`, the Mac app's `Terminals.swift` sleepIdle and `Agents.swift`):
+
+- Settings → Terminal → *Put idle conversations to sleep* (off, or after 1 / 3 / 6 / 12 / 24 hours; `settings.sleep_idle_hours`, unset = off, shared with the Mac app). Every 5 minutes the page asks `sleep_candidates` (the core's `sleep-candidates`: Claude idle, no message for that long, no tool command, no schedule in the last 7 days) about the Claude tabs that aren't on screen and aren't marked *Keep Awake*, and ends their Claude. The tab (moon icon) and the card stay; showing the tab again resumes the conversation.
+- Right-clicking a terminal tab (or Shift+F10 / the menu key) opens the Mac app's tab menu: new shell in this folder, show the folder, copy its path, select in the graph, *Keep Awake* (while sleeping is on; kept in `tabs-cross.json`), reopen, close.
+- Agents: right-click a chip under a card for *Show Instructions and Report* / *Show Transcript*; the agent inspector has *Open Conversation* (the one that called it) and *Show Transcript*.
+- Screen checks: `CTXGRAPH_SLEEP_CHECK=<seconds>` sets how often the page checks, `mark:<name>` records every tab's state into the dump's `marks`, `menu:tab:<id prefix>|<key>` and `menu:agent:<id prefix>|<key>` run menu items. `crates/ctxgraph-app/tools/fake_claude.py` stands in for `claude` (it answers `claude agents --json` with the conversations it has open), `tools/sleep_fixture.py` adds conversations whose ids differ in the first 18 characters (holder sockets are named by that prefix, as in the Mac app, and the demo ids share it), and `tools/demo_graph.py --agents` adds three subagents under *Frontend*. CI opens three conversations on all three OSes, marks one Keep Awake, sets a 3.6 s idle time, and checks that only the hidden, unmarked one sleeps and that showing it resumes it; then the agent menu and inspector.
 
 Language: `CTXGRAPH_LANG`, else `settings.lang` (what the Mac app chose), else the OS language. The app never sets `CTXGRAPH_LANG` itself, because the backend stores that value in the shared `settings.lang`.
 

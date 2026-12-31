@@ -222,6 +222,14 @@ pub async fn term_info(id: String) -> Out<Value> {
     .await
 }
 
+/// Of these Claude tabs (open here, not on screen), the ones idle long enough to end (the Mac app's sleepIdle):
+/// Claude idle, no message for `hours`, no tool command running, no schedule in the last 7 days.
+/// The page then ends them; the tab and the card stay, and choosing the tab resumes the conversation.
+#[tauri::command]
+pub async fn sleep_candidates(ids: Vec<String>, hours: f64) -> Out<Value> {
+    blocking(move || ctxgraph::sleep::sleep_candidates(&ids, hours, None)).await
+}
+
 /// "Move here": end the Claude that has this conversation open in another terminal (its transcript is
 /// already saved), so it can be resumed in a tab. true = it's gone.
 #[tauri::command]

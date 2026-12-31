@@ -35,6 +35,7 @@ STEPS = [
     "setkey:openrouter|sk-or-parity", "setkey:custom|ck-parity", "setkey:anthropic|an-parity", "setkey:anthropic|",
     "setting:custom_base_url|http://127.0.0.1:4000", "setting:or_small|deepseek/deepseek-v4.1-flash",
     "setting:or_vision|z-ai/glm-5.3-flash", "setting:term_face|system", "setting:term_font|15", "setting:show_agents|0",
+    "setting:sleep_idle_hours|3", "setting:sleep_idle_hours|6",
     f"addplace:@ROOT@/home/shop/web|{I}3", "addplace:@ROOT@/home/shop/api/../docs/",
     "addplace:@ROOT@/home/nowhere", "renameplace:@ROOT@/home/nowhere|없는 곳",
     f"limited:{I}3|1", f"strict:{I}3|1", f"limited:{I}1|1", f"folder:{I}1|@ROOT@/home/shop/web|1",

@@ -296,6 +296,64 @@ jobs:
           assert d["termFont"]["d2"] is True, d["termFont"]        # D2Coding came from the app and loaded
           print("ok")
           PY
+      - name: Idle conversations go to sleep and wake when shown; agent actions
+        # a stand-in claude (tools/fake_claude.py) answers `claude agents --json` like the real one. Three conversations
+        # (tools/sleep_fixture.py) go on the graph and open; B is marked Keep Awake from the tab menu, C stays on
+        # screen. With a 3.6 s idle time only A has its Claude ended; showing its tab again resumes it. Then the agent
+        # chip's menu and inspector.
+        timeout-minutes: 5
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          APP="$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app$EXT"
+          CLI="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/ctxgraph$EXT"
+          FAKE="$GITHUB_WORKSPACE/crates/ctxgraph-app/tools/fake_claude.py"
+          D="$RUNNER_TEMP/sleep"
+          CTXGRAPH_BIN="$CLI" python tools/demo_graph.py "$D" --lang ko --agents
+          PY=$(python -c "import sys; print(sys.executable)")
+          if [ "$RUNNER_OS" = Windows ]; then
+            printf '@"%s" -X utf8 "%s" %%*\r\n' "$PY" "$FAKE" > "$D/claude.cmd"; export CTXGRAPH_CLAUDE="$D/claude.cmd"
+          else
+            printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$PY" "$FAKE" > "$D/claude"; chmod +x "$D/claude"; export CTXGRAPH_CLAUDE="$D/claude"
+          fi
+          mkdir -p "$D/live"; touch "$D/home/.zshrc" "$D/home/.bashrc"
+          export FAKE_CLAUDE_LIVE="$D/live" CTXGRAPH_SLEEP_CHECK=1
+          export HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" CTXGRAPH_LANG=ko
+          python crates/ctxgraph-app/tools/sleep_fixture.py "$D" && "$CLI" scan > /dev/null
+          RUN=()
+          if [ "$RUNNER_OS" = Linux ]; then RUN=(xvfb-run -a); export WEBKIT_DISABLE_DMABUF_RENDERER=1; fi
+          A="wait:4000;;setting:sleep_idle_hours|6;;add:5a5a0001;;add:5b5b0002;;add:5c5c0003;;wait:2500"
+          A="$A;;open:5a5a0001;;wait:3000;;open:5b5b0002;;wait:3000;;menu:tab:5b5b0002|awake;;open:5c5c0003;;wait:3000"
+          A="$A;;mark:opened;;setting:sleep_idle_hours|0.001;;wait:6000;;mark:asleep"
+          A="$A;;press:.tchip[data-tab=\"5a5a0001-1111-4aaa-8aaa-000000000001\"];;wait:6000;;mark:woke"
+          A="$A;;menu:agent:demoa001|show;;wait:800;;dump"
+          CTXGRAPH_WINDOW_SIZE=1400x860 CTXGRAPH_TEST_DUMP="$D/sleep.json" CTXGRAPH_TEST_ACTIONS="$A" "${RUN[@]}" "$APP"
+          python - "$D" <<'PY'
+          import json, os, sys
+          D = sys.argv[1]
+          d = json.load(open(os.path.join(D, "sleep.json"), encoding="utf-8"))
+          assert d["errors"] == [], d["errors"]
+          A_ = "5a5a0001-1111-4aaa-8aaa-000000000001"
+          def at(mark):
+              return {t["id"][:4]: (t["state"], t["slept"], t["awake"]) for t in d["marks"][mark]}
+          for m in ("opened", "asleep", "woke"):
+              print(m, at(m))
+          assert at("opened") == {"5a5a": ("running", False, False), "5b5b": ("running", False, True), "5c5c": ("running", False, False)}
+          assert at("asleep") == {"5a5a": ("dormant", True, False), "5b5b": ("running", False, True), "5c5c": ("running", False, False)}
+          assert at("woke")["5a5a"] == ("running", False, False), at("woke")   # shown again → resumed
+          woke = next(t for t in d["marks"]["woke"] if t["id"] == A_)
+          assert f"fake claude {A_}" in woke["text"], woke["text"]
+          starts = [l.split()[0][:4] for l in open(os.path.join(D, "live", "launches.log"), encoding="utf-8")]
+          assert sorted(starts) == ["5a5a", "5a5a", "5b5b", "5c5c"], starts   # only the sleeping one started twice
+          saved = json.load(open(os.path.join(D, "data", "tabs-cross.json"), encoding="utf-8"))
+          assert [t["id"][:4] for t in saved["tabs"] if t.get("awake")] == ["5b5b"], saved   # Keep Awake is kept
+          assert d["prefs"]["sleep_hours"] == 0.001, d["prefs"]["sleep_hours"]
+          g = d["graph"]
+          print(json.dumps({k: g[k] for k in ("selection", "inspector") if k in g}, ensure_ascii=False)[:600])
+          assert g["selection"] == "agent:a001", g["selection"]     # the chip's menu
+          assert "Survey the login docs" in g["inspector"] and "부른 대화 열기" in g["inspector"], g["inspector"]
+          assert "v3 token endpoint" in g["inspector"], g["inspector"]          # its report
+          print("ok")
+          PY
       - name: Same edits as the Mac app give the same rows
         # the Mac app (a test build) and this app run one sequence of edits on two copies of the demo graph
         if: runner.os == 'macOS'

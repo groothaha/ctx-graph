@@ -38,6 +38,8 @@ export function mountInspector(root, invoke, on) {
     else if (a === "reload") { previews.delete(id); renderInspector(); }
     else if (a === "text") showSheet(id);
     else if (a === "term") actions.open?.(id);
+    else if (a === "agent-open") { S.selection = null; actions.changed(); actions.open?.(id); }
+    else if (a === "agent-log") revealAgentLog(api, id, actions.notice);
     else if (a === "unlink") unlink(b.dataset.src, b.dataset.dst);
     else if (a === "pick") { picking = picking?.dir === b.dataset.dir && picking.id === id ? null : { id, dir: b.dataset.dir, q: "" }; renderInspector(); }
     else if (a === "summarize") summarize(id, true);
@@ -404,7 +406,11 @@ function agentHTML(a) {
   }
   h += row(t("부른 대화"), link(a.sessionID, "node"));
   if (parent) h += row(t("상위 에이전트"), `<button class="lnk" data-act="agent" data-id="${esc(parent.id)}">${esc(parent.description)}</button>`);
-  h += `</div><hr>`;
+  h += `</div>
+    <div class="acts"><button type="button" class="btn" data-act="agent-open" data-id="${esc(a.sessionID)}">${esc(t("부른 대화 열기"))}</button>
+      <button type="button" class="btn" data-act="agent-log" data-id="${esc(a.id)}"${a.path ? "" : " disabled"}
+        title="${esc(isMac ? t("Finder 에서 이 에이전트의 기록(.jsonl)을 보여 줘요") : t("기록 파일 보기"))}">${esc(t("기록 파일 보기"))}</button></div>
+    <hr>`;
   h += text(t("받은 지시"), det?.prompt, det ? t("지시를 읽지 못했어요.") : "…");
   h += text(a.finished ? t("보고") : t("마지막 글"), det?.report,
     !det ? "…" : st === "running" ? t("아직 보고 전이에요.") : t("남긴 글이 없어요."));
@@ -413,3 +419,9 @@ function agentHTML(a) {
 }
 
 export { orderedAgents };
+
+/** AgentActions.reveal: the agent's transcript (.jsonl) in the file manager */
+export function revealAgentLog(invokeFn, id, notice) {
+  const a = agent(id);
+  if (a?.path) invokeFn("reveal", { path: a.path }).catch(e => notice?.(String(e)));
+}

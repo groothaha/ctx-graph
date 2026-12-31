@@ -8,7 +8,7 @@ import { mountInspector, renderInspector } from "./inspector.js";
 import { mountSetup, hookNotices, act as setupAct, setupDump } from "./setup.js";
 import { mountSettings, openSettings, settingsChanged, settingsOpen, prefsView, termSize, setTermSize, reloadPrefsInfo } from "./settings.js";
 import { mountTerms, renderTerms, openNode, openNew, togglePane, spaceChanged as termsSpaceChanged, termsDump, runTestActions,
-         moveTabs, mergeSpace, tabsIn, hasTab, applyTermFont, termFontDump } from "./terms.js";
+         moveTabs, mergeSpace, tabsIn, hasTab, applyTermFont, termFontDump, termMarks, testTabMenu } from "./terms.js";
 import { mountMenus } from "./menu.js";
 import * as E from "./edits.js";
 
@@ -206,7 +206,8 @@ async function start() {
                                                                 settings: openSettings, notice: showNotice });
   const actions = info.test?.CTXGRAPH_TEST_ACTIONS;
   mountTerms(document.getElementById("terms"), invoke, {
-    space: goSpace, notice: showNotice, confirm: E.confirmBox, step: testStep,
+    space: goSpace, notice: showNotice, confirm: E.confirmBox, step: testStep, reveal: goNode,
+    sleepCheck: info.test?.CTXGRAPH_SLEEP_CHECK,
     // a new conversation's card comes first, linked from where it was started
     pending: async (id, cwd, linkTo, at) => { await E.addPendingNode(id, cwd, linkTo, at); if (linkTo) await E.link(linkTo, id, false); },
     // screen checks run once the saved tabs are back
@@ -314,7 +315,10 @@ async function testStep(cmd, arg) {
     case "dir": return E.setDirection(findID(a[0]), findID(a[1]), a[2]);
     case "label": return E.setLabel(findID(a[0]), a[1]);
     case "pending": return E.addPendingNode(a[0], a[1], a[2] ? findID(a[2]) : null);
-    case "menu": return E.testMenu(arg);
+    case "menu": {
+      if (arg.startsWith("tab:")) { const [head, ...path] = arg.split("|"); return testTabMenu(head.slice(4), path); }
+      return E.testMenu(arg);
+    }
     case "dialog": E.testDialog?.set(arg); E.testDialog?.ok(); return true;
     case "dialog!": E.testDialog?.el.close(); return true;
     case "select": { const id = findID(arg); S.selection = id ? { kind: "node", id } : null; draw(); return true; }
@@ -413,6 +417,7 @@ function testDump() {
     setup: setupDump(),
     prefs: prefsView(),
     termFont: termFontDump(),
+    marks: termMarks(),
     graph: {
       space: spaceName(S.space),
       spaces: S.spaces.map(sp => ({ name: sp.name, cards: [...(S.placed.get(sp.id) ?? new Map())].map(([id, p]) => `${id.slice(-4)}@${p.x},${p.y}`) })),

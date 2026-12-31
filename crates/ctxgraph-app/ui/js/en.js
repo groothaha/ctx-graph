@@ -462,6 +462,7 @@ export const EN = {
 "작은 모델 (haiku 자리)": "Small model (haiku slot)",
 "작은 모델 (선택)": "Small model (optional)",
 "잠재우지 않기": "Keep Awake",
+"잠재워 둠": "Asleep",
 "저장": "Save",
 "저장됨": "Saved",
 "저장됨 — 바꾸려면 새 키 입력": "Saved — enter a new key to replace it",

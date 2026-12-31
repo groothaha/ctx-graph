@@ -28,6 +28,7 @@ EN = {
     "끌어서 그래프에 놓거나 더블클릭해서 추가": "Drag onto the graph, or double-click to add",
     "시스템 고정폭 글꼴 (한글 사이가 조금 벌어져요)": "System monospace font (Korean looks slightly spaced out)",
     "폴더 열기": "Open Folder",
+    "잠재워 둠": "Asleep",
 }
 
 PLURALS = {

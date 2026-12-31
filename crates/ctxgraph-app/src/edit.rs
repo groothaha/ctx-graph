@@ -96,9 +96,9 @@ fn apply(con: &rusqlite::Connection, op: &Value) -> Result<Value, String> {
 }
 
 /// Settings the page may write: the Mac app's Settings window (sleep_idle_hours comes with auto-sleep)
-pub const SETTINGS: [&str; 11] = [
+pub const SETTINGS: [&str; 12] = [
     "show_agents", "agents_webfetch", "experimental", "skip_permissions", "default_model", "summary_model",
-    "term_font", "term_face", "or_small", "or_vision", "custom_base_url",
+    "term_font", "term_face", "or_small", "or_vision", "custom_base_url", "sleep_idle_hours",
 ];
 
 fn i(op: &Value, k: &str) -> Result<i64, String> {

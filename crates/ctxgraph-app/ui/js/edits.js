@@ -4,7 +4,7 @@
 import { t } from "./i18n.js";
 import { esc, oneLine, ago } from "./fmt.js";
 import { S, MAIN, node, session, isHere, title, sessionTitle, sources, targets, spaceName, nodeCount, otherSpaceName,
-         position, pair, worldRect } from "./store.js";
+         position, pair, worldRect, agent } from "./store.js";
 import { frameAt, NODE } from "./route.js";
 import { popup, pickMenu } from "./menu.js";
 
@@ -495,6 +495,17 @@ export function nodeMenu(id) {
   ];
 }
 
+/** an agent chip under a card (AgentChip.contextMenu) */
+export function agentMenu(id) {
+  const a = agent(id);
+  if (!a) return null;
+  return [
+    { key: "show", label: t("지시·보고 보기"), act: () => { S.selection = { kind: "agent", id }; on.changed?.(); } },
+    { key: "log", label: isMac ? t("Finder 에서 기록 파일 보기") : t("기록 파일 보기"), enabled: !!a.path,
+      act: () => invoke("reveal", { path: a.path }).catch(e => on.notice?.(String(e))) },
+  ];
+}
+
 /** inspector: the model row's menu (a check on the one in use) */
 export function modelMenu(id) {
   const cur = node(id)?.modelID ?? "claude";
@@ -592,6 +603,7 @@ export function testMenu(spec) {
   else if (kind === "canvas") { const [x, y] = target.split(",").map(Number); items = canvasMenu({ x, y }); }
   else if (kind === "space") { const sp = S.spaces.find(s => s.name === target || s.id === target); if (sp) items = spaceMenu(sp); }
   else if (kind === "row") { const s = S.sessions.find(x => x.session_id.startsWith(target)); if (s) items = rowMenu(s.session_id); }
+  else if (kind === "agent") { const a = [...S.agents.values()].flat().find(x => x.id.startsWith(target)); if (a) items = agentMenu(a.id); }
   else if (kind === "model" || kind === "spaces" || kind === "more") {
     const n = byPrefix(S.allNodes);
     if (n) items = (kind === "model" ? modelMenu : kind === "spaces" ? spacesMenu : moreMenu)(n.id);

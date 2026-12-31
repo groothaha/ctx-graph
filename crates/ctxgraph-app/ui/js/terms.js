@@ -2,20 +2,22 @@
 // that outlives the app (Rust: term.rs → ctxgraph::pty): quitting only lets go, the next start attaches again and the
 // screen comes back. Closing a tab is the only thing that ends its program.
 // Mac app parts ported: TerminalManager (Terminals.swift), TabStrip / TabChip / TabDot / TabBody and the
-// cards under it (TermViews.swift), the font settings and reopening for a new folder scope. Not yet: split panes,
-// vertical tabs, notifications.
+// cards under it (TermViews.swift), the font settings, reopening for a new folder scope, the tab menu (TabMenu) and
+// putting idle conversations to sleep (sleepIdle). Not yet: split panes, vertical tabs, notifications.
 import { Terminal } from "../vendor/xterm/xterm.mjs";
 import { FitAddon } from "../vendor/xterm/addon-fit.mjs";
 import { Unicode11Addon } from "../vendor/xterm/addon-unicode11.mjs";
 import { WebglAddon } from "../vendor/xterm/addon-webgl.mjs";
 import { t } from "./i18n.js";
-import { esc, oneLine, basename, env as fmtEnv } from "./fmt.js";
+import { esc, oneLine, basename, shortPath, env as fmtEnv } from "./fmt.js";
 import { icon } from "./icons.js";
+import { popup, pickMenu } from "./menu.js";
 import { S, node, session, title as nodeTitle, spaceName } from "./store.js";
 import { termFace, termSize, termFamily, sandboxKey } from "./settings.js";
 
 let invoke = null, on = {}, el = {};
-const tabs = [];              // saved: {id, kind, cwd, model, isNew, space}
+const tabs = [];              // saved: {id, kind, cwd, model, isNew, space, awake?}
+const marks = {};             // screen checks: tab states at a named moment (mark:<name>)
 const views = new Map();      // id → live terminal + state (tabs opened or restored since the app started)
 let active = {};              // space → tab id
 let visible = false, width = null, saveTimer = 0, restored = false;
@@ -25,6 +27,7 @@ let gl = null, glLost = 0;    // the one WebGL renderer, on the terminal that is
 // monospace, at term_font points. The WebGL renderer draws box characters itself, so frames stay solid in either.
 let font = { face: null, size: 13, family: "monospace" }, d2 = null;   // set by applyTermFont at mount
 const R = 82, O = 79, X = 88, D = 68, F = 70;
+const isMac = navigator.userAgent.includes("Mac");
 
 // ── public ──
 
@@ -50,9 +53,21 @@ export function mountTerms(root, invokeFn, handlers) {
   label('[data-act="shell"]', t("새 셸"));
   label('[data-act="hide"]', t("터미널 패널 숨기기 (⌘J)"));
   root.addEventListener("click", onClick);
+  el.chips.addEventListener("contextmenu", e => {
+    const c = e.target.closest?.("[data-tab]");
+    if (!c) return;
+    e.preventDefault();
+    popup(tabMenu(c.dataset.tab));
+  });
   el.chips.addEventListener("keydown", e => {
     const c = e.target.closest?.("[data-tab]");
     if (!c) return;
+    if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+      e.preventDefault();
+      const r = c.getBoundingClientRect();
+      popup(tabMenu(c.dataset.tab), { x: r.left, y: r.bottom });
+      return;
+    }
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); show(c.dataset.tab); }
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); close(c.dataset.tab); }
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -237,6 +252,8 @@ export function renderTerms() {
   if (showsTerminal(views.get(cur))) useGL(views.get(cur));
   const over = cur ? overHTML(tabs.find(x => x.id === cur), views.get(cur)) : emptyHTML();
   if (over !== el.over.dataset.html) { el.over.innerHTML = over; el.over.dataset.html = over; }
+  // a conversation put to sleep wakes as soon as its tab is on screen again
+  if (visible && views.get(cur)?.slept) queueMicrotask(() => wake(cur));
 }
 
 /** CTXGRAPH_TEST_DUMP: tabs and what each terminal shows */
@@ -246,9 +263,12 @@ export function termsDump() {
     const buf = v?.term.buffer.active, lines = [];
     if (buf) for (let i = 0; i < buf.length; i++) lines.push(buf.getLine(i)?.translateToString(true) ?? "");
     return { id: tab.id, kind: tab.kind, space: tab.space, title: tabTitle(tab), state: v?.state ?? "none", code: v?.code ?? null,
-             fresh: v?.fresh ?? null, text: lines.join("\n").trimEnd() };
+             fresh: v?.fresh ?? null, slept: !!v?.slept, awake: !!tab.awake, text: lines.join("\n").trimEnd() };
   });
 }
+
+/** marks set by mark:<name> during the run */
+export const termMarks = () => marks;
 
 /** CTXGRAPH_TEST_ACTIONS="shell:<dir>;;type:<text>;;wait:<ms>;;open:<id prefix>;;click:<card button>;;close;;close!;;dump"
  *  (screen checks; the steps act on the active tab; close asks first like ×, close! doesn't) */
@@ -274,6 +294,7 @@ async function runSteps(spec, dump) {
     else if (cmd === "click") el.root.querySelector(`.tover [data-act="${arg}"]`)?.click();
     else if (cmd === "press") document.querySelector(arg)?.click();
     else if (cmd === "dump") { await sleep(400); dump(); }
+    else if (cmd === "mark") marks[arg] = termsDump().map(({ text, ...x }) => ({ ...x, text: text.slice(-400) }));
     else if (on.step) await on.step(cmd, arg);
   }
 }
@@ -482,7 +503,8 @@ async function restore() {
   const saved = await invoke("tabs_load").catch(() => null);
   if (saved?.tabs) {
     for (const x of saved.tabs) if (x?.id && !hasTab(x.id)) tabs.push({ id: x.id, kind: x.kind === "shell" ? "shell" : "claude", cwd: x.cwd ?? fmtEnv.home,
-                                                                         model: x.model ?? "claude", isNew: !!x.isNew, space: x.space ?? S.space });
+                                                                         model: x.model ?? "claude", isNew: !!x.isNew, space: x.space ?? S.space,
+                                                                         ...(x.awake ? { awake: true } : {}) });
     active = saved.active ?? {};
     visible = !!saved.visible && tabs.length > 0;
     width = saved.width ?? null;
@@ -503,7 +525,87 @@ async function restore() {
     await start(tab, { attachOnly: true });
   }
   save();
+  sleepLoop();
   on.restored?.();
+}
+
+// ── idle conversations go to sleep (TerminalManager.sleepIdle) ──
+// Each open conversation keeps a Claude of about 100 MB. With Settings → Terminal → "Put idle conversations to sleep"
+// on, a Claude tab that isn't on screen, isn't marked Keep Awake and that the core finds idle for that many hours
+// (no message, no tool command, no schedule) has its Claude ended. The tab and the card stay; showing the tab
+// resumes the same conversation. Same setting as the Mac app (settings.sleep_idle_hours, unset = off).
+
+export const sleepHours = () => { const h = parseFloat(S.settings.sleep_idle_hours); return Number.isFinite(h) && h > 0 ? h : 0; };
+
+function sleepLoop() {
+  const every = Math.max(1, Number(on.sleepCheck) || 300) * 1000;   // screen checks: CTXGRAPH_SLEEP_CHECK seconds
+  const tick = () => sleepIdle().finally(() => setTimeout(tick, every));
+  setTimeout(tick, Math.min(60000, every));                           // not right at start
+}
+
+const canSleep = tab => tab.kind === "claude" && views.get(tab.id)?.state === "running" && !tab.awake && active[S.space] !== tab.id;
+
+async function sleepIdle() {
+  const hours = sleepHours();
+  if (!hours) return;
+  const ids = tabs.filter(canSleep).map(x => x.id);
+  if (!ids.length) return;
+  const r = await invoke("sleep_candidates", { ids, hours }).catch(() => null);
+  for (const id of r?.sleep ?? []) putToSleep(id);
+}
+
+function putToSleep(id) {
+  const tab = tabs.find(x => x.id === id);
+  if (!tab || !canSleep(tab)) return;   // shown or marked while we asked
+  dispose(id);
+  invoke("term_close", { id }).catch(() => {});
+  Object.assign(makeView(tab), { state: "dormant", slept: true });
+  renderTerms();
+}
+
+function wake(id) {
+  const v = views.get(id);
+  if (!v?.slept || v.state !== "dormant") return;
+  v.slept = false;
+  restart(id);
+}
+
+// ── the tab's menu (TabMenu) ──
+
+export function tabMenu(id) {
+  const tab = tabs.find(x => x.id === id), v = views.get(id);
+  if (!tab) return [];
+  const st = v?.state;
+  const dir = async () => (await invoke("term_info", { id }).catch(() => null))?.cwd ?? tab.cwd;
+  return [
+    { key: "shellhere", label: t("이 폴더에서 새 셸"), act: async () => openShell(await dir()) },
+    { sep: true },
+    { key: "reveal", label: isMac ? t("Finder 에서 보기") : t("폴더 열기"),
+      act: async () => invoke("reveal", { path: await dir() }).catch(e => on.notice?.(String(e))) },
+    { key: "copypath", label: t("경로 복사"), act: async () => {
+      const d = await dir();
+      try { await navigator.clipboard.writeText(d); on.notice?.(t("경로 복사함: %@", shortPath(d))); } catch (e) { on.notice?.(String(e)); }
+    } },
+    tab.kind === "claude" && node(id) ? { key: "select", label: t("그래프에서 선택"), act: () => on.reveal?.(id) } : null,
+    tab.kind === "claude" && sleepHours() > 0
+      ? { key: "awake", label: t("잠재우지 않기"), checked: !!tab.awake, act: () => setAwake(id, !tab.awake) } : null,
+    { sep: true },
+    st && st !== "running" && st !== "checking" && st !== "launching" ? { key: "restart", label: t("다시 열기"), act: () => restart(id) } : null,
+    { key: "close", label: t("탭 닫기"), act: () => close(id) },
+  ];
+}
+
+function setAwake(id, on_) {
+  const tab = tabs.find(x => x.id === id);
+  if (!tab) return;
+  if (on_) tab.awake = true; else delete tab.awake;
+  save();
+}
+
+/** screen checks: menu:tab:<id prefix>|<key> */
+export function testTabMenu(prefix, path) {
+  const tab = tabs.find(x => x.id.startsWith(prefix));
+  return tab ? pickMenu(tabMenu(tab.id), path) : false;
 }
 
 function save() {
@@ -579,6 +681,7 @@ function dot(tab, v) {
   const st = v?.state ?? "checking";
   if (st === "running" && tab.kind === "claude" && session(tab.id)?.live_status === "busy") return ["busy", t("작업 중")];
   if (st === "running") return ["run", t("실행 중")];
+  if (st === "dormant" && v.slept) return ["slept", t("잠재워 둠")];
   if (st === "exited" || st === "dormant" || st === "away") return ["off", t("꺼져 있어요")];
   if (st === "failed") return ["fail", t("이 모델로 열 수 없어요")];
   return ["wait", t("여는 중…")];
@@ -590,7 +693,7 @@ function chipHTML(tab, on_) {
     ? `<span class="tbadge">${esc(S.snap?.models?.find(m => m.id === tab.model)?.name ?? tab.model)}</span>` : "";
   return `<div class="tchip${on_ ? " on" : ""}" role="tab" tabindex="${on_ ? 0 : -1}" aria-selected="${on_}" data-tab="${esc(tab.id)}"
     title="${esc(`${name} · ${state}`)}" aria-label="${esc(`${name}, ${state}`)}">
-    <span class="tdot ${cls}"></span>${tab.kind === "shell" ? icon("terminal", "tsh") : ""}<span class="tname">${esc(name)}</span>${badge}
+    ${cls === "slept" ? icon("moon", "tdot slept") : `<span class="tdot ${cls}"></span>`}${tab.kind === "shell" ? icon("terminal", "tsh") : ""}<span class="tname">${esc(name)}</span>${badge}
     <button type="button" class="tx" tabindex="-1" data-act="close" data-id="${esc(tab.id)}" aria-label="${esc(t("탭 닫기"))}" title="${esc(t("탭 닫기"))}">${icon("close")}</button>
   </div>`;
 }
@@ -628,6 +731,7 @@ function overHTML(tab, v) {
         t("Mac 앱이나 다른 CtxGraph 창이 이 탭을 보여 주고 있어요. 여기로 가져오면 그쪽에서는 떨어져요."),
         btn("take", id, t("여기로 가져오기"), true) + btn("close", id, t("탭 닫기")));
     case "dormant":
+      if (v.slept) return `<div class="tbusy">${esc(t("쉬는 동안 잠재워 둔 대화를 이어서 여는 중…"))}</div>`;
       return card("moon", shell ? t("이 셸은 지금 꺼져 있어요") : t("이 대화는 지금 꺼져 있어요"),
         shell ? t("컴퓨터를 다시 켰거나 셸이 종료됐어요. 다시 열면 마지막 폴더에서 새 셸을 시작해요.")
           : t("컴퓨터를 다시 켰거나 앱이 꺼져 있는 동안 Claude 가 종료됐어요. 이어서 열면 같은 대화를 다시 시작해요."),

@@ -1,6 +1,6 @@
 """Demo graph with made-up conversations — for screenshots, the README GIF and UI checks.
 
-    python3 tools/demo_graph.py <empty dir> [--lang en|ko]
+    python3 tools/demo_graph.py <empty dir> [--lang en|ko] [--agents]
 
 Creates
   <dir>/home   a fake HOME whose ~/.claude/projects holds the demo transcripts (so the sidebar lists only these)
@@ -67,6 +67,33 @@ CWD = {"api": "shop/api", "design": "shop/design", "web": "shop/web", "notes": "
 AGE = {"api": 180, "design": 3600, "web": 720, "notes": 1500, "flaky": 5400, "pay": 26000, "docs": 90000}
 
 
+def write_agents(transcript: Path, sid: str, now: float) -> None:
+    """--agents: three finished subagents under one conversation, in Claude Code's layout
+    (<transcript>/subagents/agent-<id>.jsonl + .meta.json; see tests/test_agents.py)"""
+    d = transcript.with_suffix("") / "subagents"
+    d.mkdir(parents=True, exist_ok=True)
+    specs = [("demoa001", "general-purpose", "Survey the login docs", "Read the auth docs and list what the login screen needs.",
+              "The login screen needs the v3 token endpoint and an httpOnly refresh cookie.", None, 900),
+             ("demoa002", "Explore", "Find the old token calls", "Find every call to the v2 token endpoint.",
+              "Three calls, all in web/src/auth.ts.", "demoa001", 860),
+             ("demoa003", "web-fetch", "Fetch the API changelog", "Fetch the API changelog page.", "v3: refresh moved to a cookie.",
+              None, 700)]
+    for aid, kind, desc, prompt, report, parent, ago in specs:
+        start = now - ago
+        base = {"isSidechain": True, "agentId": aid, "sessionId": sid}
+        iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(t))
+        lines = [{**base, "type": "user", "message": {"role": "user", "content": prompt}, "timestamp": iso(start)},
+                 {**base, "type": "assistant", "timestamp": iso(start + 40),
+                  "message": {"model": "claude-haiku-5-5", "role": "assistant", "content": [{"type": "text", "text": report}]}}]
+        (d / f"agent-{aid}.jsonl").write_text("\n".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) for x in lines) + "\n",
+                                             encoding="utf-8")
+        meta = {"agentType": kind, "description": desc, "toolUseId": f"toolu_{aid}", "spawnDepth": 2 if parent else 1,
+                "requestShape": "foreground", "model": "haiku", "finished": True}
+        if parent:
+            meta["parentAgentId"] = parent
+        (d / f"agent-{aid}.meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+
 def main() -> None:
     out = Path(sys.argv[1]).resolve()
     lang = sys.argv[sys.argv.index("--lang") + 1] if "--lang" in sys.argv else "en"
@@ -126,6 +153,9 @@ def main() -> None:
                     (IDS[tgt], IDS[src], v, now - ago, now - src_age))
     con.commit()
     con.close()
+    if "--agents" in sys.argv:   # agents are read for conversations in the graph, so after the cards exist
+        write_agents(paths["web"], IDS["web"], now)
+        subprocess.run([*cli, "scan"], env=env, check=True, capture_output=True)
     (out / "send-frontend.json").write_text(json.dumps(
         {"hook_event_name": "UserPromptSubmit", "session_id": IDS["web"], "prompt": t["prompt"],
          "transcript_path": str(paths["web"]), "cwd": str(home / CWD["web"])}, ensure_ascii=False), encoding="utf-8")

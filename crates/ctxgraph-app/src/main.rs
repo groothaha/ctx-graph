@@ -220,7 +220,8 @@ async fn env(app: tauri::State<'_, App>) -> Out<Value> {
 }
 
 fn env_of(app: &App) -> Out<Value> {
-    let test: Map<String, Value> = ["CTXGRAPH_SELECT", "CTXGRAPH_SELECT_EDGE", "CTXGRAPH_SELECT_AGENT", "CTXGRAPH_EXPAND_AGENTS", "CTXGRAPH_TEST_ACTIONS"]
+    let test: Map<String, Value> = ["CTXGRAPH_SELECT", "CTXGRAPH_SELECT_EDGE", "CTXGRAPH_SELECT_AGENT", "CTXGRAPH_EXPAND_AGENTS", "CTXGRAPH_TEST_ACTIONS",
+                                   "CTXGRAPH_SLEEP_CHECK"]
         .iter()
         .filter_map(|k| paths::env_nonempty(k).map(|v| (k.to_string(), Value::String(v))))
         .collect();
@@ -408,6 +409,7 @@ fn main() {
             prefs::prefs_info,
             prefs::pick_folders,
             prefs::reveal,
+            term::sleep_candidates,
             prefs::term_font_data
         ])
         .setup(|app| {

@@ -666,6 +666,7 @@ path.moving { animation: march 0.4s linear infinite; }
 .tdot.off { width: 6px; height: 6px; background: var(--text-3); }
 .tdot.fail { background: var(--fail); }
 .tdot.wait { width: 6px; height: 6px; background: var(--pipe); }
+.tdot.slept { width: 9px; height: 9px; border-radius: 0; color: var(--text-2); fill: currentColor; stroke: none; }
 .tbtns { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 6px; border-left: 1px solid var(--separator); height: 18px; }
 .tbtn { width: 26px; height: 24px; border: 0; border-radius: 5px; background: none; display: grid; place-items: center;
         color: var(--text-2); cursor: pointer; }

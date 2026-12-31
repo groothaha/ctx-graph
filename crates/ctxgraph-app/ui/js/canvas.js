@@ -10,7 +10,7 @@ import {
   worldRect, agentState, kindLabel, showAgents, agentsWebFetch,
 } from "./store.js";
 import { popup } from "./menu.js";
-import { moveCard, link as linkCards, rewire, nodeIDAt, clamp, nodeMenu, edgeMenu, ghostMenu, canvasMenu } from "./edits.js";
+import { moveCard, link as linkCards, rewire, nodeIDAt, clamp, nodeMenu, edgeMenu, ghostMenu, canvasMenu, agentMenu } from "./edits.js";
 
 const MIN_ZOOM = 0.2, MAX_ZOOM = 2.5;
 const isMac = navigator.platform.startsWith("Mac");
@@ -252,9 +252,11 @@ function bindPointer(root) {
     // text keeps the system menu (copy); everything else on the graph gets ours
     if (e.target.closest("#inspector, input, textarea")) return;
     e.preventDefault();
-    if (drag || e.target.closest("#zoom, #notices, .onboarding, [data-agent], [data-agents], [data-more]")) return;
+    if (drag || e.target.closest("#zoom, #notices, .onboarding, [data-agents], [data-more]")) return;
     const fromKeys = !e.clientX && !e.clientY;
     const r = e.target.getBoundingClientRect?.(), at = fromKeys && r ? { x: r.left + 12, y: r.bottom - 4 } : null;
+    const chip = e.target.closest("[data-agent]");
+    if (chip) { const items = agentMenu(chip.dataset.agent); if (items) popup(items, at); return; }
     const hit = e.target.closest("[data-node], [data-ghost], [data-edge]");
     let items = null;
     if (hit?.dataset.node) items = nodeMenu(hit.dataset.node);

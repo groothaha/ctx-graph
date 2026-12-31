@@ -1276,7 +1276,7 @@ final class TerminalManager: NSObject, ObservableObject {
                         let st = s.settings
                         let view: [String: Any] = [
                             "default_model": s.defaultModelID, "summary_model": s.summaryModelID,
-                            "skip_permissions": s.skipPermissions, "experimental": s.experimental,
+                            "skip_permissions": s.skipPermissions, "experimental": s.experimental, "sleep_hours": s.sleepHours,
                             "show_agents": s.showAgents, "agents_webfetch": s.agentsWebFetch,
                             "term_face": face.rawValue, "term_size": Double(fontSize),
                             "or_small": st["or_small"] ?? "", "or_vision": st["or_vision"] ?? "", "custom_base_url": st["custom_base_url"] ?? "",

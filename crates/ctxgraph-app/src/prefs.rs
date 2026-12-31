@@ -95,7 +95,8 @@ pub async fn pick_folders(window: tauri::Window, title: Option<String>, start: O
         .collect())
 }
 
-/// Show a folder in the file manager (Finder: selected in its parent)
+/// Show a folder or file in the file manager (Finder and Explorer select it in its folder; elsewhere the
+/// folder opens, since xdg-open on a file would open the file itself)
 #[tauri::command]
 pub async fn reveal(path: String) -> Out<()> {
     let mut c = if cfg!(target_os = "macos") {
@@ -107,8 +108,9 @@ pub async fn reveal(path: String) -> Out<()> {
         c.arg(format!("/select,{path}"));
         c
     } else {
+        let p = std::path::Path::new(&path);
         let mut c = std::process::Command::new("xdg-open");
-        c.arg(&path);
+        c.arg(if p.is_file() { p.parent().unwrap_or(p) } else { p });
         c
     };
     c.spawn().map(|_| ()).map_err(|e| e.to_string())

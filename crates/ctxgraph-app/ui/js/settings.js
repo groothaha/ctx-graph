@@ -425,7 +425,20 @@ function terminalHTML() {
     <section class="sgroup">
       <div class="scard"><label class="scheck"><input type="checkbox" data-setting="skip_permissions"${S.settings.skip_permissions === "1" ? " checked" : ""}> ${esc(t("Claude 를 권한 확인 없이 실행 (--dangerously-skip-permissions)"))}</label></div>
       <p class="sfoot">${esc(t("켜면 앱 터미널의 Claude 가 파일 수정·명령 실행을 묻지 않고 바로 해요. 믿을 수 있는 폴더에서만 켜세요. 새로 여는 대화부터 적용돼요."))}</p>
+    </section>
+    <section class="sgroup">
+      <div class="scard"><label class="srow field"><span class="sl">${esc(t("안 쓰는 대화 잠재우기"))}</span>
+        <select class="sselect" data-setting="sleep_idle_hours">${sleepOptions()}</select></label></div>
+      <p class="sfoot">${esc(t("열어 둔 대화마다 Claude 가 메모리를 100MB 남짓 써요. 켜면 마지막 메시지 뒤로 이 시간 동안 안 쓴 대화의 Claude 를 끝내 두고, 탭을 고르면 같은 대화를 이어서 열어요. 탭과 그래프는 그대로예요. 패널에 보이는 탭, 작업 중이거나 명령이 돌고 있는 대화, 예약(/loop 등)을 건 대화, '잠재우지 않기'로 고정한 탭은 건드리지 않아요."))}</p>
     </section>`;
+}
+
+/** Off, or after 1 / 3 / 6 / 12 / 24 hours (the Mac app's choices; it stores whole hours, unset = off) */
+function sleepOptions() {
+  const h = parseFloat(S.settings.sleep_idle_hours), cur = Number.isFinite(h) && h > 0 ? h : 0;
+  const hours = [0, 1, 3, 6, 12, 24];
+  if (!hours.includes(cur)) hours.push(cur);   // a value set elsewhere stays visible
+  return hours.map(v => `<option value="${v}"${v === cur ? " selected" : ""}>${esc(v ? t("%lld시간 쉬면", v) : t("끔"))}</option>`).join("");
 }
 
 function placesHTML() {
@@ -453,6 +466,7 @@ export function prefsView() {
   return {
     default_model: defaultModelID(), summary_model: summaryModelID(),
     skip_permissions: S.settings.skip_permissions === "1", experimental: S.settings.experimental === "1",
+    sleep_hours: (h => (Number.isFinite(h) && h > 0 ? h : 0))(parseFloat(S.settings.sleep_idle_hours)),
     show_agents: S.settings.show_agents !== "0", agents_webfetch: S.settings.agents_webfetch === "1",
     term_face: termFace(), term_size: termSize(),
     or_small: S.settings.or_small ?? "", or_vision: S.settings.or_vision ?? "", custom_base_url: S.settings.custom_base_url ?? "",
