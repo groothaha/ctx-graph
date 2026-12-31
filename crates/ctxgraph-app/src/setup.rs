@@ -2,12 +2,15 @@
 //! summary usage, and the agent switches. Mac app: Onboarding.swift (Onboarding, HookBanner, HookSettings).
 //!
 //! Hooks run the `ctxgraph` CLI that ships next to the app, never the app itself: Claude Code starts the hook
-//! on every message, and both backends know their hooks by the name `ctxgraph … hook`.
+//! on every message, and both backends know their hooks by the name `ctxgraph … hook`. They run a copy of it in
+//! the data folder (`bin/`), not the one in the app's folder: an AppImage runs from a mount that is gone once it
+//! quits, macOS may start a downloaded app from a random path, and an update or uninstall replaces the app folder.
 
 use crate::{App, Out};
-use ctxgraph::{install, util};
+use ctxgraph::{install, paths, util};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 const EXE: &str = if cfg!(windows) { "ctxgraph.exe" } else { "ctxgraph" };
 
@@ -27,9 +30,71 @@ pub fn cli_path() -> Option<PathBuf> {
     tries.into_iter().find(|p| p.is_file())
 }
 
-/// At start: hooks and the /ctx skill written from here point at the CLI
+static HOOK_CLI: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// The CLI the hooks run: the data folder's copy of `cli_path()`, made or refreshed here (the shipped one when
+/// copying fails). None when the app has no CLI to copy.
+pub fn hook_cli() -> Option<PathBuf> {
+    let mut held = HOOK_CLI.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = held.as_ref().filter(|p| p.is_file()) {
+        return Some(p.clone());
+    }
+    let src = cli_path()?;
+    let p = place_cli(&src, &paths::app_dir().join("bin")).unwrap_or_else(|e| {
+        util::log(&format!("couldn't copy {} to the data folder: {e}", src.display()));
+        src
+    });
+    *held = Some(p.clone());
+    Some(p)
+}
+
+/// Copy `src` to `dir/ctxgraph[.exe]` unless it is already there byte for byte. The new file is written next to
+/// the old one and renamed over it, so a hook starting meanwhile runs one whole program or the other; Windows
+/// can't replace a running program, only rename it, so the old one moves aside first and goes on a later start.
+pub fn place_cli(src: &Path, dir: &Path) -> std::io::Result<PathBuf> {
+    let dst = dir.join(EXE);
+    if same_bytes(src, &dst) {
+        return Ok(dst);
+    }
+    std::fs::create_dir_all(dir)?;
+    for e in std::fs::read_dir(dir)?.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.starts_with(&format!("{EXE}.old-")) || name.starts_with(&format!("{EXE}.new-")) {
+            let _ = std::fs::remove_file(e.path()); // still running (Windows): next time
+        }
+    }
+    let tmp = dir.join(format!("{EXE}.new-{}", std::process::id()));
+    std::fs::copy(src, &tmp)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+    }
+    let old = dir.join(format!("{EXE}.old-{}", std::process::id()));
+    let moved = cfg!(windows) && dst.exists() && std::fs::rename(&dst, &old).is_ok();
+    if let Err(e) = std::fs::rename(&tmp, &dst) {
+        if moved {
+            let _ = std::fs::rename(&old, &dst);
+        }
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if moved {
+        let _ = std::fs::remove_file(&old);
+    }
+    Ok(dst)
+}
+
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    match (std::fs::metadata(a), std::fs::metadata(b)) {
+        (Ok(x), Ok(y)) if x.len() == y.len() => matches!((std::fs::read(a), std::fs::read(b)), (Ok(p), Ok(q)) if p == q),
+        _ => false,
+    }
+}
+
+/// At start: hooks and the /ctx skill written from here point at the data folder's copy of the CLI
 pub fn init() {
-    if let Some(p) = cli_path() {
+    if let Some(p) = hook_cli() {
         install::use_cli(&p);
     }
 }
@@ -70,7 +135,7 @@ fn mac_script(cmd: &str) -> Option<String> {
 fn status() -> Map<String, Value> {
     let path = install::claude_settings_path(&[]);
     let mut st = install::hooks_status(&path);
-    let cli = cli_path();
+    let cli = hook_cli();
     let flag = |k: &str| st.get(k) == Some(&Value::Bool(true));
     let (installed, partial, stale) = (flag("installed"), flag("partial"), flag("stale"));
     let mac = hook_commands(&path).iter().find_map(|c| mac_script(c).filter(|p| Path::new(&util::expanduser(p)).is_file()));
@@ -100,12 +165,13 @@ pub async fn hooks_set(on: bool) -> Out<String> {
         if !on {
             return Ok(install::uninstall_hooks(&path));
         }
-        if cli_path().is_none() {
+        let Some(cli) = hook_cli() else {
             return Err(ctxgraph::tr!(
                 format!("{EXE} 명령을 찾지 못했어요 — 앱과 같은 폴더에 있어야 해요"),
                 format!("Couldn't find the {EXE} program — it belongs in the same folder as the app")
             ));
-        }
+        };
+        install::use_cli(&cli); // no-op when init already set it (it can't change while the app runs)
         Ok(install::install_hooks(&path, true))
     })
     .await
@@ -139,6 +205,37 @@ pub async fn set_setting(app: tauri::State<'_, App>, key: String, value: String)
 
 #[cfg(test)]
 mod tests {
+    use super::{EXE, place_cli};
+
+    #[test]
+    fn cli_copy_is_made_kept_and_replaced() {
+        let t = std::env::temp_dir().join(format!("ctxgraph-place-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(&t).unwrap();
+        let src = t.join("shipped");
+        std::fs::write(&src, b"v1").unwrap();
+        let bin = t.join("data").join("bin");
+        let dst = place_cli(&src, &bin).unwrap();
+        assert_eq!(dst, bin.join(EXE));
+        assert_eq!(std::fs::read(&dst).unwrap(), b"v1");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777, 0o755);
+        }
+        let before = std::fs::metadata(&dst).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        place_cli(&src, &bin).unwrap(); // same bytes: left alone
+        assert_eq!(std::fs::metadata(&dst).unwrap().modified().unwrap(), before);
+        std::fs::write(&src, b"v2 longer").unwrap();
+        std::fs::write(bin.join(format!("{EXE}.old-1")), b"leftover").unwrap();
+        place_cli(&src, &bin).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"v2 longer");
+        let names: Vec<String> = std::fs::read_dir(&bin).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into()).collect();
+        assert_eq!(names, vec![EXE.to_string()], "no temporary or old copies left");
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
     use super::*;
 
     #[test]

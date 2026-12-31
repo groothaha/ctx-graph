@@ -184,8 +184,11 @@ jobs:
           CTXGRAPH_TEST_DUMP="$D/before.json" CTXGRAPH_TEST_ACTIONS="wait:4000;;dump" "${RUN[@]}" "$APP"
           CTXGRAPH_TEST_DUMP="$D/after.json" CTXGRAPH_TEST_ACTIONS='wait:4000;;press:#notices [data-act="hooks-on"];;wait:4000;;dump' "${RUN[@]}" "$APP"
           python - "$D" "$NEXT" <<'PY'
-          import json, os, sys
-          D, cli = sys.argv[1], sys.argv[2]
+          import filecmp, json, os, sys
+          D, shipped = sys.argv[1], sys.argv[2]
+          # hooks run the data folder's copy of the CLI, so they keep working when the app's folder moves or goes
+          cli = os.path.join(D, "data", "bin", os.path.basename(shipped))
+          assert os.path.isfile(cli) and filecmp.cmp(cli, shipped, shallow=False), "no copy of the CLI in the data folder"
           before = json.load(open(os.path.join(D, "before.json"), encoding="utf-8"))
           after = json.load(open(os.path.join(D, "after.json"), encoding="utf-8"))
           for name, d in (("before", before), ("after", after)):
@@ -449,7 +452,10 @@ jobs:
           st = d["setup"]["status"] or {}
           print("setup", {k: st.get(k) for k in ("installed", "ok", "owner", "cli", "skill")}, "errors", d["errors"])
           assert d["errors"] == [], d["errors"]
-          assert st.get("installed") and st.get("ok") and os.path.samefile(st["cli"], cli), st   # the packaged CLI
+          import filecmp
+          copy = os.path.join(D, "data", "bin", os.path.basename(cli))   # hooks run the data folder's copy
+          assert st.get("installed") and st.get("ok") and os.path.samefile(st["cli"], copy), st
+          assert filecmp.cmp(copy, cli, shallow=False), "the copy differs from the packaged CLI"
           con = sqlite3.connect(os.path.join(D, "data", "graph.sqlite"))
           nodes = {s: summ for s, summ in con.execute("SELECT session_id, summary FROM nodes")}
           links = set(con.execute("SELECT src, dst FROM links"))
@@ -463,7 +469,9 @@ jobs:
           assert cmds and all("python" not in c.lower() and "ctxgraph.py" not in c for c in cmds), cmds
           open(os.path.join(D, "hook-command.txt"), "w", encoding="utf-8").write(s["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])
           PY
-          # Claude Code runs the hook through bash (Git Bash on Windows) with the prompt JSON on stdin
+          # the app's folder moves away (an AppImage unmounts when it quits; an update replaces the folder),
+          # then Claude Code runs the hook through bash (Git Bash on Windows) with the prompt JSON on stdin
+          mv "$PKG" "$PKG.moved"
           CMD=$(cat "$D/hook-command.txt")
           ( export PATH="$P" HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data"
             bash -c "$CMD" < "$D/prompt-beta.json" > "$D/hook-out.json" )
