@@ -20,7 +20,8 @@ export function mountEdits(invokeFn, handlers) {
   on = handlers;
 }
 
-async function run(ops) {
+/** Run edit ops in one transaction, then refresh; on error show it and still refresh. Returns each op's result or null. */
+export async function run(ops) {
   try {
     const out = await invoke("edit", { ops });
     await on.refresh?.();

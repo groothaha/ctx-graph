@@ -2,7 +2,8 @@
 // that outlives the app (Rust: term.rs → ctxgraph::pty): quitting only lets go, the next start attaches again and the
 // screen comes back. Closing a tab is the only thing that ends its program.
 // Mac app parts ported: TerminalManager (Terminals.swift), TabStrip / TabChip / TabDot / TabBody and the
-// cards under it (TermViews.swift). Not yet: split panes, vertical tabs, notifications.
+// cards under it (TermViews.swift), the font settings and reopening for a new folder scope. Not yet: split panes,
+// vertical tabs, notifications.
 import { Terminal } from "../vendor/xterm/xterm.mjs";
 import { FitAddon } from "../vendor/xterm/addon-fit.mjs";
 import { Unicode11Addon } from "../vendor/xterm/addon-unicode11.mjs";
@@ -11,6 +12,7 @@ import { t } from "./i18n.js";
 import { esc, oneLine, basename, env as fmtEnv } from "./fmt.js";
 import { icon } from "./icons.js";
 import { S, node, session, title as nodeTitle, spaceName } from "./store.js";
+import { termFace, termSize, termFamily, sandboxKey } from "./settings.js";
 
 let invoke = null, on = {}, el = {};
 const tabs = [];              // saved: {id, kind, cwd, model, isNew, space}
@@ -19,9 +21,9 @@ let active = {};              // space → tab id
 let visible = false, width = null, saveTimer = 0, restored = false;
 let gl = null, glLost = 0;    // the one WebGL renderer, on the terminal that is on screen
 
-// fonts that carry their own box-drawing glyphs come first: a fallback glyph is narrower than the cell and xterm pads it,
-// which turns Claude Code's frames and rules into dashed lines (SF Mono has none)
-const FONT = '"D2Coding", Menlo, "Cascadia Mono", Consolas, "DejaVu Sans Mono", "Noto Sans Mono CJK KR", monospace';
+// Settings → Terminal: D2Coding (bundled like the Mac app's, fetched from Rust the first time it's used) or the platform's
+// monospace, at term_font points. The WebGL renderer draws box characters itself, so frames stay solid in either.
+let font = { face: null, size: 13, family: "monospace" }, d2 = null;   // set by applyTermFont at mount
 const R = 82, O = 79, X = 88, D = 68, F = 70;
 
 // ── public ──
@@ -29,6 +31,7 @@ const R = 82, O = 79, X = 88, D = 68, F = 70;
 export function mountTerms(root, invokeFn, handlers) {
   invoke = invokeFn;
   on = handlers;
+  applyTermFont();
   root.innerHTML = `
     <div class="tstrip">
       <div class="tchips" role="tablist" aria-label="${esc(t("터미널 탭"))}"></div>
@@ -62,6 +65,54 @@ export function mountTerms(root, invokeFn, handlers) {
   bindSplitter();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { for (const v of views.values()) v.term.options.theme = theme(); });
   restore();
+}
+
+/** Use the face and size the settings say, in every terminal (after each snapshot; cheap when nothing changed) */
+export function applyTermFont() {
+  const face = termFace(), size = termSize();
+  if (face === font.face && size === font.size) return;
+  font = { face, size, family: termFamily(face) };
+  const set = () => {
+    for (const v of views.values()) { v.term.options.fontFamily = font.family; v.term.options.fontSize = font.size; }
+    fitActive();
+  };
+  set();
+  if (face === "d2coding") loadD2().then(ok => {
+    if (!ok || font.face !== "d2coding") return;
+    // the family string is unchanged, so make xterm measure the cells again now that the font is there
+    for (const v of views.values()) { v.term.options.fontFamily = "monospace"; v.term.options.fontFamily = font.family; }
+    gl?.addon.clearTextureAtlas?.();
+    fitActive();
+  });
+}
+
+function loadD2() {
+  if (!window.__TAURI__) return Promise.resolve(false);
+  d2 ??= (async () => {
+    for (const [bold, weight] of [[false, "400"], [true, "700"]]) {
+      const buf = await invoke("term_font_data", { bold });
+      document.fonts.add(await new FontFace("D2Coding", buf, { weight }).load());
+    }
+    return true;
+  })().catch(() => false);
+  return d2;
+}
+
+export const termFontDump = () => ({ ...font, d2: document.fonts.check(`${font.size}px "D2Coding"`) });
+
+/** The tab runs with an older folder scope than the conversation has now (strict mode changed): reopen to apply */
+export function scopeStale(id) {
+  const tab = tabs.find(x => x.id === id), v = views.get(id);
+  if (!tab || tab.kind !== "claude" || v?.state !== "running") return false;
+  const applied = v.scope == null || v.scope === "all" ? "none" : v.scope;
+  return applied !== sandboxKey(id);
+}
+
+/** Reopen for the new scope (asks first while Claude is working); the conversation continues */
+export async function reopenForScope(id) {
+  if (session(id)?.live_status === "busy" && !await on.confirm?.(t("작업 중인 대화를 다시 열까요?"),
+    t("Claude 가 아직 작업 중이에요. 다시 열면 지금 작업이 중단돼요. 대화 기록은 그대로 이어져요."), t("다시 열기"))) return;
+  await restart(id);
 }
 
 export const hasTab = id => tabs.some(x => x.id === id);
@@ -304,13 +355,17 @@ function makeView(tab) {
   host.className = "thost";
   host.dataset.id = tab.id;
   el.hosts.append(host);
-  const term = new Terminal({ fontFamily: FONT, fontSize: 13, lineHeight: 1, scrollback: 10000,
+  const term = new Terminal({ fontFamily: font.family, fontSize: font.size, lineHeight: 1, scrollback: 10000,
                               cursorBlink: !matchMedia("(prefers-reduced-motion: reduce)").matches,
                               allowProposedApi: true, macOptionIsMeta: false, theme: theme() });
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.loadAddon(new Unicode11Addon());
   term.unicode.activeVersion = "11";
+  // Ctrl+= / Ctrl+− / Ctrl+0 resize the text (main.js) instead of reaching the program; a Mac uses ⌘, which xterm ignores
+  if (!navigator.userAgent.includes("Mac")) {
+    term.attachCustomKeyEventHandler(e => !(e.ctrlKey && !e.altKey && !e.metaKey && /^(Equal|Minus|Digit0|NumpadAdd|NumpadSubtract|Numpad0)$/.test(e.code)));
+  }
   term.open(host);
   const v = { id: tab.id, term, fit, host, state: "checking", code: null, message: "", fresh: true, dropping: false,
               dropUntil: 0, held: "", osTitle: "", pid: null, busy: false, confirm: null, gone: false };
@@ -365,7 +420,7 @@ async function start(tab, { attachOnly = false, here = false } = {}) {
     r = { state: "failed", message: String(e) };
   }
   if (v.gone) return;
-  if (r.state === "running") { if (v.state !== "exited") v.state = "running"; }
+  if (r.state === "running") { if (v.state !== "exited") v.state = "running"; v.scope = r.scope ?? null; }
   else Object.assign(v, { state: r.state, message: r.message ?? "", pid: r.pid ?? null, busy: !!r.busy });
   renderTerms();
   if (v.state === "running" && active[S.space] === tab.id) requestAnimationFrame(() => { fitActive(); v.term.focus(); });

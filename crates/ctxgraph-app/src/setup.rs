@@ -121,7 +121,7 @@ pub async fn usage(app: tauri::State<'_, App>) -> Out<Map<String, Value>> {
 /// Settings the app may change from here (the agent switches); others come with the settings tabs
 #[tauri::command]
 pub async fn set_setting(app: tauri::State<'_, App>, key: String, value: String) -> Out<()> {
-    if !matches!(key.as_str(), "show_agents" | "agents_webfetch") {
+    if !crate::edit::SETTINGS.contains(&key.as_str()) {
         return Err(format!("setting {key} can't be changed here"));
     }
     if app.newer.lock().unwrap_or_else(|e| e.into_inner()).is_some() {

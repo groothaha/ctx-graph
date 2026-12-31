@@ -11,7 +11,10 @@ import { popup } from "./menu.js";
 import { setLabel, setLinked, unlink, unlinkPair, setDirection, summarize, isLaunching, removeNode, modelMenu, spacesMenu,
          moreMenu } from "./edits.js";
 import { orderedAgents, stateText } from "./canvas.js";
-import { hasTab } from "./terms.js";
+import { hasTab, scopeStale, reopenForScope } from "./terms.js";
+import { run } from "./edits.js";
+
+const isMac = navigator.userAgent.includes("Mac");
 
 let el = null, api = null, actions = {};
 let picking = null;             // the open "choose conversations to link" list: {id, dir: "in"|"out", q}
@@ -41,6 +44,10 @@ export function mountInspector(root, invoke, on) {
     else if (a === "remove") removeNode(id);
     else if (a === "cut") unlink(b.dataset.src, b.dataset.dst);
     else if (a === "cut-both") unlinkPair(b.dataset.src, b.dataset.dst);
+    else if (a === "folder-add") addFolders(id);
+    else if (a === "folder-here") run([{ op: "place.add", path: b.dataset.path, node: id }]);
+    else if (a === "folder-manage") actions.settings?.("places");
+    else if (a === "scope-reopen") reopenForScope(id);
     else if (a === "model" || a === "spaces" || a === "more") {
       const r = b.getBoundingClientRect();
       popup((a === "model" ? modelMenu : a === "spaces" ? spacesMenu : moreMenu)(id), { x: r.left, y: r.bottom + 2 });
@@ -52,6 +59,9 @@ export function mountInspector(root, invoke, on) {
       const { id, dir } = picking, o = c.dataset.other;
       setLinked(dir === "in" ? o : id, dir === "in" ? id : o, c.checked);
     } else if (c.matches('input[type="radio"][name="dir"]')) setDirection(c.dataset.a, c.dataset.b, c.value);
+    else if (c.matches('input[type="radio"][name="limited"]')) run([{ op: "node.limited", id: c.dataset.id, on: c.value === "1" }]);
+    else if (c.matches("input[data-folder]")) run([{ op: "node.folder", id: c.dataset.id, place: Number(c.dataset.folder), on: c.checked }]);
+    else if (c.matches("input[data-strict]")) run([{ op: "node.strict", id: c.dataset.id, on: c.checked }]);
   });
   root.addEventListener("input", e => {
     if (e.target.matches('input[data-keep="pick"]') && picking) { picking.q = e.target.value; renderInspector(); }
@@ -191,19 +201,44 @@ function summaryStatus(n) {
   return `<div class="status">${ic}<span>${esc(text)}</span></div>`;
 }
 
+// the conversation's work folders (WriteScopeSection): where it may create and edit files, chosen from the
+// Settings → Folders list; strict mode also fences in shell commands (a macOS sandbox, applied on reopening)
 function scopeHTML(n) {
-  const chosen = S.nodePlaces.get(n.id) ?? new Set();
-  let h = `<div class="sec"><h2>${icon("folder")}${esc(t("작업 폴더"))}</h2>
-    <div class="muted">${esc(n.writeLimited ? t("고른 폴더에 모으기") : t("정하지 않음"))}</div>`;
+  const chosen = S.nodePlaces.get(n.id) ?? new Set(), id = esc(n.id);
+  const cwd = n.cwd ?? session(n.id)?.cwd;
+  const seg = (v, label) => `<label><input type="radio" name="limited" value="${v}" data-id="${id}"${n.writeLimited === (v === "1") ? " checked" : ""}><span>${esc(label)}</span></label>`;
+  let h = `<div class="sec scope"><h2>${icon("folder", n.writeLimited ? "filled" : "")}${esc(t("작업 폴더"))}</h2>
+    <fieldset class="seg"><legend class="sr">${esc(t("작업 폴더"))}</legend>${seg("0", t("정하지 않음"))}${seg("1", t("고른 폴더에 모으기"))}</fieldset>`;
   if (n.writeLimited) {
-    const list = S.places.filter(p => chosen.has(p.id));
-    for (const p of list) {
-      h += `<div><div>${esc(placeTitle(p))}</div><div class="mono" style="font-size:10px;color:${p.exists ? "var(--text-2)" : "var(--fail)"}">${esc(shortPath(p.path) + (p.exists ? "" : t(" (없음)")))}</div></div>`;
+    if (!S.places.length) h += `<div class="muted">${esc(t("폴더 목록이 비어 있어요. 아래에서 추가하세요."))}</div>`;
+    for (const p of S.places) {
+      h += `<label class="folder"><input type="checkbox" data-folder="${p.id}" data-id="${id}"${chosen.has(p.id) ? " checked" : ""}>
+        <span><span class="ft">${esc(placeTitle(p))}</span><span class="fp${p.exists ? "" : " bad"}" translate="no">${esc(shortPath(p.path) + (p.exists ? "" : t(" (없음)")))}</span></span></label>`;
     }
-    if (!list.length) h += `<div class="err">${esc(t("폴더를 하나 이상 골라 주세요. 지금은 이 대화가 파일을 만들 곳이 없어요."))}</div>`;
-    if (n.writeStrict) h += `<div class="muted">✓ ${esc(t("셸 명령도 엄격하게 막기"))}</div>`;
+    const here = cwd && !S.places.some(p => p.path === cwd)
+      ? `<button type="button" class="btn small" data-act="folder-here" data-id="${id}" data-path="${esc(cwd)}" title="${esc(shortPath(cwd))}">${esc(t("이 대화 폴더 추가"))}</button>` : "";
+    h += `<div class="acts"><button type="button" class="btn small" data-act="folder-add" data-id="${id}">${esc(t("폴더 추가…"))}</button>${here}
+      <span class="sp"></span><button type="button" class="lnk" data-act="folder-manage" data-id="${id}">${esc(t("목록 관리"))}</button></div>`;
+    if (!S.places.some(p => chosen.has(p.id))) h += `<div class="err">${icon("warn", "fill")}${esc(t("폴더를 하나 이상 골라 주세요. 지금은 이 대화가 파일을 만들 곳이 없어요."))}</div>`;
+    h += `<div class="hint">${esc(t("이 대화가 만들고 고치는 파일을 고른 폴더 안으로 모아요. Claude 에게 폴더를 알려 주고, 편집 도구로 밖에 파일을 만들려 하면 폴더 안에 다시 만들게 해요. 다른 곳은 읽기만 하고, 설치·캐시·임시 파일은 평소처럼 돼요."))}</div>`;
+    // the sandbox is macOS's sandbox-exec: elsewhere the switch only shows to turn an old one off
+    if ((S.settings.experimental === "1" && isMac) || n.writeStrict) {
+      h += `<label class="folder" title="${esc(t("앱 터미널에서 Claude 를 운영체제 샌드박스로 감싸 셸 명령으로도 폴더 밖에 못 쓰게 해요. 패키지 설치처럼 밖에 쓰는 명령도 막혀요. 다시 열어야 적용"))}">
+        <input type="checkbox" data-strict data-id="${id}"${n.writeStrict ? " checked" : ""}><span class="ft">${esc(t("셸 명령도 엄격하게 막기"))}</span></label>`;
+    }
+  }
+  if (scopeStale(n.id)) {
+    h += `<div class="stale">${icon("reload")}<div><div>${esc(t("열려 있는 터미널은 이전 설정으로 실행 중이에요. 셸 명령 막기를 적용하려면 다시 열어야 해요 (대화는 이어져요)."))}</div>
+      <button type="button" class="btn small" data-act="scope-reopen" data-id="${id}">${esc(t("지금 다시 열기"))}</button></div></div>`;
   }
   return h + `</div>`;
+}
+
+async function addFolders(id) {
+  const n = node(id), cwd = n?.cwd ?? session(id)?.cwd ?? null;
+  let paths = [];
+  try { paths = await api("pick_folders", { title: t("이 대화의 파일을 모아 둘 폴더를 고르세요"), start: cwd }); } catch (e) { actions.notice?.(String(e)); }
+  if (paths.length) await run(paths.map(path => ({ op: "place.add", path, node: id })));
 }
 
 // ── what the next message would receive (ctxgraph preview) ──

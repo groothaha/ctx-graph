@@ -242,6 +242,60 @@ jobs:
           assert at[("0006", "기본")] == (1000, 700), at         # added where the canvas was right-clicked
           print("ok")
           PY
+      - name: Change settings in the settings window and the inspector
+        # clicks and typing in the window: add a model profile and make it the default, save an OpenRouter key
+        # (keys.json readable by the user only), the small-model field, terminal size (stepper twice + the shortcut),
+        # face and skip-permissions, experimental on; then in the inspector limit writes and add the conversation's
+        # own folder. Also checks D2Coding loads from the app (the terminal font) on every OS.
+        timeout-minutes: 5
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          APP="$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app$EXT"
+          CLI="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/ctxgraph$EXT"
+          D="$RUNNER_TEMP/prefs"
+          CTXGRAPH_BIN="$CLI" python tools/demo_graph.py "$D" --lang ko
+          export HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" CTXGRAPH_LANG=ko
+          RUN=()
+          if [ "$RUNNER_OS" = Linux ]; then RUN=(xvfb-run -a); export WEBKIT_DISABLE_DMABUF_RENDERER=1; fi
+          MOD=ctrl; [ "$RUNNER_OS" = macOS ] && MOD=meta
+          I=d0a1b2c3-0000-4000-8000-00000000000
+          A='wait:5000;;settings:models;;press:[data-act="prof-add"];;fill:.prof-edit [data-draft="name"]|Sol'
+          A="$A"';;fill:.prof-edit [data-draft="model"]|openai/gpt-6.1-sol;;press:[data-act="prof-save"]'
+          A="$A"';;fill:#settings [data-setting="default_model"]|my-1;;press:[data-tab="keys"];;fill:input[data-key="openrouter"]|sk-or-ci'
+          A="$A"';;press:[data-act="key-save"][data-key="openrouter"];;fill:input[data-save="or_small"]|deepseek/x'
+          A="$A"';;press:[data-tab="terminal"];;press:[data-act="size"][data-d="1"];;press:[data-act="size"][data-d="1"]'
+          A="$A"';;press:input[name="term_face"][value="system"];;press:input[data-setting="skip_permissions"]'
+          A="$A"';;press:[data-tab="hooks"];;press:input[data-setting="experimental"];;settings!'
+          A="$A;;select:${I}3;;press:#inspector input[name=\"limited\"][value=\"1\"];;press:#inspector [data-act=\"folder-here\"]"
+          A="$A;;key:$MOD+=;;wait:800;;dump"
+          CTXGRAPH_WINDOW_SIZE=1400x860 CTXGRAPH_TEST_DUMP="$D/prefs.json" CTXGRAPH_TEST_ACTIONS="$A" "${RUN[@]}" "$APP"
+          python - "$D" <<'PY'
+          import json, os, sqlite3, stat, sys
+          D = sys.argv[1]
+          d = json.load(open(os.path.join(D, "prefs.json"), encoding="utf-8"))
+          p = d["prefs"]
+          print(json.dumps({k: p[k] for k in p if k != "models"}, ensure_ascii=False), d["termFont"])
+          assert d["errors"] == [], d["errors"]
+          con = sqlite3.connect(os.path.join(D, "data", "graph.sqlite"))
+          st = dict(con.execute("SELECT key, value FROM settings"))
+          assert con.execute("SELECT name, provider, model FROM models WHERE id='my-1'").fetchone() == ("Sol", "openrouter", "openai/gpt-6.1-sol")
+          assert st.get("default_model") == "my-1" and p["default_model"] == "my-1", st
+          assert st.get("or_small") == "deepseek/x" and st.get("term_face") == "system", st
+          assert st.get("term_font") == "16" and p["term_size"] == 16 and d["termFont"]["size"] == 16, st   # 13 + 2 + 1
+          assert st.get("skip_permissions") == "1" and st.get("experimental") == "1", st
+          keys = os.path.join(D, "data", "keys.json")
+          assert json.load(open(keys, encoding="utf-8")) == {"openrouter": "sk-or-ci"}
+          if os.name != "nt":
+              assert stat.S_IMODE(os.stat(keys).st_mode) == 0o600, oct(os.stat(keys).st_mode)
+          assert p["keys"] == {"openrouter": True, "anthropic": False, "custom": False}, p["keys"]
+          sid = "d0a1b2c3-0000-4000-8000-000000000003"
+          assert con.execute("SELECT write_limited FROM nodes WHERE session_id=?", (sid,)).fetchone() == (1,)
+          places = con.execute("SELECT p.name FROM node_places n JOIN places p ON p.id = n.place_id WHERE n.session_id=?", (sid,)).fetchall()
+          assert places == [("web",)], places                     # the conversation's own folder, ~/shop/web
+          assert p["scope"] == {sid: "none"}, p["scope"]           # not strict, so no sandbox
+          assert d["termFont"]["d2"] is True, d["termFont"]        # D2Coding came from the app and loaded
+          print("ok")
+          PY
       - name: Same edits as the Mac app give the same rows
         # the Mac app (a test build) and this app run one sequence of edits on two copies of the demo graph
         if: runner.os == 'macOS'
@@ -250,6 +304,13 @@ jobs:
           OUT="$RUNNER_TEMP/CtxGraph.app" ./build.sh
           python tools/edit_parity.py --mac "$RUNNER_TEMP/CtxGraph.app" \
             --app "$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app" --work "$RUNNER_TEMP/parity"
+      - name: Settings written by one app read the same in the other
+        # the Mac app and this app run one sequence of settings steps on two copies; then each opens the other's copy
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: |
+          python tools/settings_parity.py --mac "$RUNNER_TEMP/CtxGraph.app" \
+            --app "$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app" --work "$RUNNER_TEMP/settings-parity"
 
   app:
     # 기본 Xcode(macos-15) 와 가장 새 Xcode(macos-26) 둘 다로 빌드 — 새 SDK·Swift 에서 깨지는 걸 먼저 알게

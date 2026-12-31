@@ -21,6 +21,7 @@ pub mod pty;
 pub mod pyjson;
 pub mod scan;
 pub mod scope;
+pub mod settings;
 pub mod sleep;
 pub mod summary;
 pub mod transcript;

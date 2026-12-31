@@ -7,6 +7,7 @@
 
 mod edit;
 mod menu;
+mod prefs;
 mod setup;
 mod term;
 
@@ -90,7 +91,7 @@ fn rows(con: &Connection, sql: &str) -> ctxgraph::error::Res<Value> {
 fn models_with_ready(con: &Connection) -> ctxgraph::error::Res<Value> {
     let keys = ctxgraph::models::load_keys();
     let custom_url = db::setting(con, "custom_base_url").unwrap_or_default();
-    let list = db::query(con, "SELECT id, name, provider, model, base_url FROM models ORDER BY sort, id", [])?;
+    let list = db::query(con, "SELECT id, name, provider, model, small_model, base_url, sort FROM models ORDER BY sort, name", [])?;
     Ok(Value::Array(
         list.into_iter()
             .map(|mut m| {
@@ -373,6 +374,7 @@ fn main() {
         .on_menu_event(menu::forward)
         .manage(state)
         .manage(term::Terms::default())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             snapshot,
             sessions,
@@ -399,7 +401,14 @@ fn main() {
             edit::needs_summary,
             edit::summarize,
             edit::new_session_id,
-            menu::popup_menu
+            menu::popup_menu,
+            prefs::set_key,
+            prefs::test_model,
+            prefs::import_orc,
+            prefs::prefs_info,
+            prefs::pick_folders,
+            prefs::reveal,
+            prefs::term_font_data
         ])
         .setup(|app| {
             use tauri::Manager;

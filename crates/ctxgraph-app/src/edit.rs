@@ -1,8 +1,9 @@
-//! Graph edits (step 4b): the page sends a list of operations, run here in one transaction with the core's
-//! `edit` module (the same statements the Mac app runs). Where a card lands is decided by the page.
+//! Graph edits (step 4b) and settings (4c): the page sends a list of operations, run here in one transaction
+//! with the core's `edit` and `settings` modules (the same statements the Mac app runs). Where a card lands is
+//! decided by the page.
 
 use crate::{App, Out};
-use ctxgraph::edit;
+use ctxgraph::{edit, settings};
 use serde_json::{Value, json};
 
 fn s<'a>(op: &'a Value, k: &str) -> Result<&'a str, String> {
@@ -53,8 +54,59 @@ fn apply(con: &rusqlite::Connection, op: &Value) -> Result<Value, String> {
         "direction" => e(edit::set_direction(con, s(op, "from")?, s(op, "to")?, s(op, "dir")?)),
         "node.model" => e(edit::set_node_model(con, s(op, "id")?, opt(op, "model").filter(|m| *m != "claude"))),
         "label" => e(edit::set_label(con, s(op, "id")?, op.get("label").and_then(Value::as_str).unwrap_or(""), opt(op, "claudeTitle"))),
+        // settings (step 4c): the Mac app's Settings window and the inspector's work folders
+        "setting" => {
+            let key = s(op, "key")?;
+            if !SETTINGS.contains(&key) {
+                return Err(format!("setting {key} can't be changed here"));
+            }
+            e(settings::set_setting(con, key, op.get("value").and_then(Value::as_str).unwrap_or("")))
+        }
+        "model.save" => {
+            let p = settings::Profile {
+                id: s(op, "id")?,
+                name: op.get("name").and_then(Value::as_str).unwrap_or(""),
+                provider: s(op, "provider")?,
+                model: opt(op, "model"),
+                small_model: opt(op, "smallModel"),
+                base_url: opt(op, "baseURL"),
+                sort: op.get("sort").and_then(Value::as_i64).unwrap_or(0),
+            };
+            if !matches!(p.provider, "subscription" | "openrouter" | "anthropic" | "custom") {
+                return Err(format!("unknown provider {}", p.provider));
+            }
+            e(settings::save_model(con, &p))
+        }
+        "model.delete" => e(settings::delete_model(con, s(op, "id")?)),
+        // with "node": also choose the new folder for that conversation (the inspector's Add Folder…)
+        "place.add" => {
+            let id = settings::add_place(con, s(op, "path")?).map_err(|e| e.to_string())?;
+            if let Some(n) = opt(op, "node") {
+                settings::set_place(con, n, id, true).map_err(|e| e.to_string())?;
+            }
+            Ok(json!(id))
+        }
+        "place.rename" => e(settings::rename_place(con, i(op, "id")?, op.get("name").and_then(Value::as_str).unwrap_or(""))),
+        "place.remove" => e(settings::remove_place(con, i(op, "id")?)),
+        "node.limited" => e(settings::set_write_limited(con, s(op, "id")?, b(op, "on"))),
+        "node.strict" => e(settings::set_write_strict(con, s(op, "id")?, b(op, "on"))),
+        "node.folder" => e(settings::set_place(con, s(op, "id")?, i(op, "place")?, b(op, "on"))),
         other => Err(format!("edit: unknown op {other}")),
     }
+}
+
+/// Settings the page may write: the Mac app's Settings window (sleep_idle_hours comes with auto-sleep)
+pub const SETTINGS: [&str; 11] = [
+    "show_agents", "agents_webfetch", "experimental", "skip_permissions", "default_model", "summary_model",
+    "term_font", "term_face", "or_small", "or_vision", "custom_base_url",
+];
+
+fn i(op: &Value, k: &str) -> Result<i64, String> {
+    op.get(k).and_then(Value::as_i64).ok_or_else(|| format!("edit: missing {k} in {op}"))
+}
+
+fn b(op: &Value, k: &str) -> bool {
+    op.get(k).and_then(Value::as_bool).unwrap_or(false)
 }
 
 /// Run `ops` in order, all or nothing. Returns each operation's result.

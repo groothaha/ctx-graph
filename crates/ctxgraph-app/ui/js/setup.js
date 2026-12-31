@@ -1,4 +1,4 @@
-// First-run setup and Settings → Claude Code (step 4a). Mac app: Onboarding.swift — the start guide on an
+// First-run setup and the Settings → Claude Code tab (step 4a; the window itself is settings.js). Mac app: Onboarding.swift — the start guide on an
 // empty graph (Onboarding), the warning over the canvas when hooks are off (HookBanner), and the settings tab
 // (HookSettings). Rust: setup.rs (hooks run the `ctxgraph` CLI next to the app).
 import { t } from "./i18n.js";
@@ -6,29 +6,20 @@ import { esc, shortPath, num } from "./fmt.js";
 import { icon } from "./icons.js";
 import { S } from "./store.js";
 
-let invoke = null, on = {}, dialog = null, lastCheck = 0;
+let invoke = null, on = {}, lastCheck = 0, rerender = null;
 /** status: setup_status (null until the first answer), error: the backend couldn't run */
 export const setup = { status: null, error: null, busy: false, usage: null };
 
 export function mountSetup(invokeFn, handlers) {
   invoke = invokeFn;
   on = handlers;
-  dialog = document.createElement("dialog");
-  dialog.id = "settings";
-  dialog.setAttribute("aria-labelledby", "settings-title");
-  document.body.append(dialog);
-  dialog.addEventListener("click", e => {
-    if (e.target === dialog) return dialog.close();   // the backdrop
-    act(e.target.closest("[data-act]"));
-  });
-  dialog.addEventListener("change", e => {
-    const k = e.target.dataset.setting;
-    if (k) setSetting(k, e.target.checked ? "1" : "0");
-  });
   // the Mac app checks again whenever it comes back to the front
   addEventListener("focus", () => { if (Date.now() - lastCheck > 30_000) refreshSetup(); });
   refreshSetup();
 }
+
+/** settings.js redraws its Claude Code tab when the hook state changes */
+export const onSetupChange = fn => { rerender = fn; };
 
 export async function refreshSetup() {
   lastCheck = Date.now();
@@ -54,15 +45,20 @@ async function setHooks(turnOn) {
   changed();
 }
 
-async function setSetting(key, value) {
-  S.settings[key] = value;   // right away; the next snapshot agrees
+/** a plain setting (the settings table), shown at once; the next snapshot agrees */
+export async function setSetting(key, value) {
+  S.settings[key] = value;
   changed();
   try { await invoke("set_setting", { key, value }); } catch (e) { on.notice?.(String(e)); }
 }
 
+export async function loadUsage() {
+  try { setup.usage = await invoke("usage"); } catch { setup.usage = null; }
+}
+
 function changed() {
   on.changed?.();
-  if (dialog?.open) renderDialog();
+  rerender?.();
 }
 
 /** clicks from the start guide, the canvas warning and the settings tab */
@@ -71,7 +67,6 @@ export function act(b) {
   if (a === "hooks-on") setHooks(true);
   else if (a === "hooks-off") setHooks(false);
   else if (a === "recheck") refreshSetup();
-  else if (a === "settings-close") dialog.close();
   else return false;
   return true;
 }
@@ -141,16 +136,7 @@ export function hookNotices() {
   return [{ text, act: "hooks-on", label: st.stale || st.partial ? t("고치기") : t("켜기"), disabled: setup.busy || !!st.error }];
 }
 
-// ── Settings → Claude Code ──
-
-export async function openSettings() {
-  renderDialog();
-  dialog.showModal();
-  dialog.querySelector("[data-act]")?.focus();
-  refreshSetup();
-  try { setup.usage = await invoke("usage"); } catch { setup.usage = null; }
-  if (dialog.open) renderDialog();
-}
+// ── Settings → Claude Code (the tab's body; settings.js draws the window) ──
 
 // paths and program names are never machine-translated
 const row = (label, value, cls = "") =>
@@ -161,7 +147,7 @@ function skillText(s) {
     : s === "none" ? t("켜면 같이 넣어요") : "—";
 }
 
-function renderDialog() {
+export function hooksTabHTML() {
   const st = hs(), u = setup.usage, busy = setup.busy;
   const state = setup.error ? `<span class="bad">${esc(t("확인할 수 없어요"))}</span>`
     : !st ? esc(t("확인하는 중…"))
@@ -181,13 +167,7 @@ function renderDialog() {
       + row(t("최근 30일"), esc(t("%lld회", num(u.month))), "num")
       + row(t("요약 모델"), esc(model?.name ?? u.summary_model ?? "—"), "muted");
   const agents = S.settings.show_agents !== "0", webfetch = S.settings.agents_webfetch === "1";
-  dialog.innerHTML = `
-    <header class="shead">
-      <h2 id="settings-title">${esc(t("설정"))}</h2>
-      <nav class="stabs" aria-label="${esc(t("설정"))}"><span class="stab on" aria-current="page">${icon("graph")}Claude Code</span></nav>
-      <button type="button" class="close" data-act="settings-close" aria-label="${esc(t("닫기"))}">${icon("close")}</button>
-    </header>
-    <div class="sbody">
+  return `
       <section class="sgroup" aria-labelledby="s-hooks">
         <h3 id="s-hooks">${esc(t("맥락 연결 (Claude Code 훅)"))}</h3>
         <div class="scard"${busy ? ' aria-busy="true"' : ""}>
@@ -221,8 +201,13 @@ function renderDialog() {
         </div>
         <p class="sfoot">${esc(t("대화 카드 밑에 그 대화가 부른 서브에이전트 수를 배지로 보여요. 배지를 누르면 펼쳐지고, 실행 중인 에이전트는 접혀 있어도 보여요. 에이전트를 누르면 받은 지시와 보고를 볼 수 있어요. 페이지 하나를 읽고 끝나는 web-fetch 에이전트는 기본으로 개수만 보여요."))}</p>
       </section>
-    </div>`;
+      <section class="sgroup">
+        <div class="scard">
+          <label class="scheck"><input type="checkbox" data-setting="experimental"${S.settings.experimental === "1" ? " checked" : ""}> ${esc(t("실험 기능 보이기"))}</label>
+        </div>
+        <p class="sfoot">${esc(t("대화마다 파일을 모을 '작업 폴더'와, 앱 터미널을 운영체제 샌드박스로 감싸는 '셸 명령 막기'. 아직 다듬는 중이라 기본으로 숨겨 둬요. 이미 켜 둔 대화에서는 늘 보여요."))}</p>
+      </section>`;
 }
 
 /** CTXGRAPH_TEST_DUMP: what setup knows */
-export const setupDump = () => ({ status: setup.status, error: setup.error, settingsOpen: !!dialog?.open });
+export const setupDump = () => ({ status: setup.status, error: setup.error, settingsOpen: !!document.getElementById("settings")?.open });

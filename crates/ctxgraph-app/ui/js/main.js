@@ -5,9 +5,10 @@ import { S, setSnapshot, setSessions, switchSpace, reveal, spaceName, flow, titl
 import { mountCanvas, render, fitTexts, fit, step, setZoom, spaceChanged, revealCard, setNotices, dragging, menuPoint, vp } from "./canvas.js";
 import { mountSidebar, renderSidebar, focusSearch, bindRowKeys } from "./sidebar.js";
 import { mountInspector, renderInspector } from "./inspector.js";
-import { mountSetup, openSettings, hookNotices, act as setupAct, setupDump } from "./setup.js";
+import { mountSetup, hookNotices, act as setupAct, setupDump } from "./setup.js";
+import { mountSettings, openSettings, settingsChanged, settingsOpen, prefsView, termSize, setTermSize, reloadPrefsInfo } from "./settings.js";
 import { mountTerms, renderTerms, openNode, openNew, togglePane, spaceChanged as termsSpaceChanged, termsDump, runTestActions,
-         moveTabs, mergeSpace, tabsIn, hasTab } from "./terms.js";
+         moveTabs, mergeSpace, tabsIn, hasTab, applyTermFont, termFontDump } from "./terms.js";
 import { mountMenus } from "./menu.js";
 import * as E from "./edits.js";
 
@@ -58,6 +59,8 @@ function draw() {
   setNotices(notices);
   document.title = `CtxGraph — ${spaceName(S.space)}`;
   renderTerms();
+  applyTermFont();
+  settingsChanged();
 }
 
 function showNotice(text) {
@@ -187,6 +190,7 @@ async function start() {
     moveTabs: (ids, target, done) => moveTabs(done, target), mergeTabs: mergeSpace,
   });
   mountSetup(invoke, { changed: () => draw(), notice: showNotice });
+  mountSettings(invoke, { notice: showNotice, refresh: poll });
   // buttons in the start guide and in notices
   document.getElementById("graph").addEventListener("click", e => {
     const b = e.target.closest("#empty [data-act], #notices [data-act]");
@@ -198,7 +202,8 @@ async function start() {
     if (what === "open") return openInTerminal(id);
     draw();
   });
-  mountInspector(document.getElementById("inspector"), invoke, { changed: draw, reveal: goNode, open: openInTerminal });
+  mountInspector(document.getElementById("inspector"), invoke, { changed: draw, reveal: goNode, open: openInTerminal,
+                                                                settings: openSettings, notice: showNotice });
   const actions = info.test?.CTXGRAPH_TEST_ACTIONS;
   mountTerms(document.getElementById("terms"), invoke, {
     space: goSpace, notice: showNotice, confirm: E.confirmBox, step: testStep,
@@ -211,6 +216,11 @@ async function start() {
   document.addEventListener("keydown", e => {
     // a dialog (Settings) owns the keyboard: Escape closes it, the graph's shortcuts wait
     if (document.querySelector("dialog[open]")) return;
+    // terminal text size: ⌘= ⌘− ⌘0 (Ctrl elsewhere, where the terminal hands these keys on); graph zoom adds ⌥
+    const size = { Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1, Digit0: 0, Numpad0: 0 }[e.code];
+    if (size !== undefined && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey) {
+      e.preventDefault(); setTermSize(size === 0 ? 13 : termSize() + size); return;
+    }
     // in a terminal every key belongs to the program, except ⌘ shortcuts on a Mac
     if (e.target.closest?.(".xterm") && !e.metaKey) return;
     const mod = e.metaKey || e.ctrlKey, typing = e.target.closest?.("input, textarea");
@@ -279,6 +289,9 @@ async function gesture(fromEl, to, start) {
   ev("pointerup", to, target);
 }
 
+/** a listed folder by the path a step gave (stored paths are standardized: macOS drops a leading /private) */
+const placeAt = path => S.places.find(p => p.path === path || path.endsWith(p.path) && path.slice(0, -p.path.length) === "/private");
+
 async function testStep(cmd, arg) {
   const a = arg.split("|");
   const at = () => ({ x: Number(a[1]), y: Number(a[2]) });
@@ -306,17 +319,32 @@ async function testStep(cmd, arg) {
     case "dialog!": E.testDialog?.el.close(); return true;
     case "select": { const id = findID(arg); S.selection = id ? { kind: "node", id } : null; draw(); return true; }
     case "selectedge": { const l = S.links.find(x => x.src.startsWith(a[0]) && x.dst.startsWith(a[1])); S.selection = l ? { kind: "edge", id: l.id } : null; draw(); return true; }
-    case "fill": {   // fill:<selector>|<text> — type into a field, then leave it
+    case "fill": {   // fill:<selector>|<text> — type into a field (or choose in a list), then leave it
       const i = document.querySelector(a[0]);
       if (!i) return false;
       i.focus(); i.value = a.slice(1).join("|");
-      i.dispatchEvent(new Event("input", { bubbles: true }));
+      i.dispatchEvent(new Event(i.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
       i.blur();
       return true;
     }
+    // settings (step 4c), the same names and arguments as the Mac app's runner (tools/settings_parity.py)
+    case "settings": await openSettings(arg || undefined); return true;
+    case "settings!": document.getElementById("settings")?.close(); return true;
+    case "setting": await E.run([{ op: "setting", key: a[0], value: a.slice(1).join("|") }]); return true;
+    case "savemodel": await E.run([{ op: "model.save", id: a[0], name: a[1], provider: a[2], model: a[3] ?? "", smallModel: a[4] ?? "",
+                                     baseURL: a[5] ?? "", sort: Number(a[6] ?? 0) }]); return true;
+    case "delmodel": await E.run([{ op: "model.delete", id: arg }]); return true;
+    case "setkey": await invoke("set_key", { name: a[0], value: a.slice(1).join("|") }); await reloadPrefsInfo(); await poll(); return true;
+    case "addplace": await E.run([{ op: "place.add", path: a[0], ...(a[1] ? { node: findID(a[1]) } : {}) }]); return true;
+    case "renameplace": { const p = placeAt(a[0]); if (p) await E.run([{ op: "place.rename", id: p.id, name: a[1] ?? "" }]); return !!p; }
+    case "removeplace": { const p = placeAt(arg); if (p) await E.run([{ op: "place.remove", id: p.id }]); return !!p; }
+    case "limited": await E.run([{ op: "node.limited", id: findID(a[0]), on: a[1] === "1" }]); return true;
+    case "strict": await E.run([{ op: "node.strict", id: findID(a[0]), on: a[1] === "1" }]); return true;
+    case "folder": { const p = placeAt(a[1]); if (p) await E.run([{ op: "node.folder", id: findID(a[0]), place: p.id, on: a[2] === "1" }]); return !!p; }
     case "key": {
       const [key, ...mods] = arg.split("+").reverse();
-      document.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, metaKey: mods.includes("meta"), ctrlKey: mods.includes("ctrl"),
+      const code = { "=": "Equal", "-": "Minus", "0": "Digit0" }[key] ?? "";
+      document.dispatchEvent(new KeyboardEvent("keydown", { key, code, bubbles: true, metaKey: mods.includes("meta"), ctrlKey: mods.includes("ctrl"),
                                                              shiftKey: mods.includes("shift"), altKey: mods.includes("alt") }));
       return true;
     }
@@ -383,6 +411,8 @@ function testDump() {
     pane: !document.getElementById("terms").hidden,
     onboarding: document.getElementById("empty").hidden ? null : document.getElementById("empty").innerText,
     setup: setupDump(),
+    prefs: prefsView(),
+    termFont: termFontDump(),
     graph: {
       space: spaceName(S.space),
       spaces: S.spaces.map(sp => ({ name: sp.name, cards: [...(S.placed.get(sp.id) ?? new Map())].map(([id, p]) => `${id.slice(-4)}@${p.x},${p.y}`) })),

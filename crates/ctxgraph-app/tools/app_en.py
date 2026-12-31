@@ -26,6 +26,8 @@ EN = {
         "The Mac app installed these hooks. This app uses the same data, so it leaves them as they are.",
     "이 데이터는 더 새 CtxGraph 가 만든 형식이라 고치지 않아요": "This data comes from a newer CtxGraph, so it isn't changed",
     "끌어서 그래프에 놓거나 더블클릭해서 추가": "Drag onto the graph, or double-click to add",
+    "시스템 고정폭 글꼴 (한글 사이가 조금 벌어져요)": "System monospace font (Korean looks slightly spaced out)",
+    "폴더 열기": "Open Folder",
 }
 
 PLURALS = {

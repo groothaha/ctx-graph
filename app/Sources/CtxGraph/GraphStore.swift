@@ -158,6 +158,7 @@ final class GraphStore: ObservableObject {
         reloadHealth()
         reloadSessions()
         reloadModels()
+        terminals?.applySavedFont()
         let saved = settings["current_space"] ?? Space.main
         reloadGraph()
         if spaces.contains(where: { $0.id == saved }) { space = saved }

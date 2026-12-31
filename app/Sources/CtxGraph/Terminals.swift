@@ -710,6 +710,13 @@ final class TerminalManager: NSObject, ObservableObject {
         for t in tabs { t.view?.font = face.font(v) }
     }
 
+    /// 저장된 글자 크기·글꼴을 열린 터미널에 (앱을 켤 때 restore 가 설정을 읽기 전에 돌 수 있어, 설정을 읽은 뒤 다시 부른다)
+    func applySavedFont() {
+        if let f = store?.settings["term_font"], let v = Double(f) { fontSize = min(max(CGFloat(v), 9), 28) }
+        for t in tabs { t.view?.font = face.font(fontSize) }
+        objectWillChange.send()
+    }
+
     /// 터미널 글꼴 (설정 → 터미널)
     var face: TermFont { TermFont.current(store?.settings ?? [:]) }
 
@@ -1132,6 +1139,10 @@ final class TerminalManager: NSObject, ObservableObject {
         func testID(_ p: String) -> String? {
             store?.allNodes.first(where: { $0.id.hasPrefix(p) })?.id ?? store?.sessions.first(where: { $0.id.hasPrefix(p) })?.id
         }
+        // 시험: 경로로 목록의 폴더 (저장된 경로는 standardizingPath — 앞의 /private 가 빠질 수 있음)
+        func testPlace(_ path: String) -> Place? {
+            store?.places.first(where: { $0.path == path || "/private" + $0.path == path })
+        }
         Task {
             for st in steps {
                 try? await Task.sleep(nanoseconds: 1_300_000_000)
@@ -1229,6 +1240,58 @@ final class TerminalManager: NSObject, ObservableObject {
                 case "pending":   // "새 ID|폴더|옆 노드 앞부분 (비워도 됨)" — 앱에서 새로 시작한 대화의 카드
                     let a = arg.components(separatedBy: "|")
                     if a.count >= 2 { store?.addPendingNode(a[0], cwd: a[1], near: a.count > 2 && !a[2].isEmpty ? testID(a[2]) : nil) }
+                // 설정 (tools/settings_parity.py — 모든 OS 판 앱과 같은 이름·인자)
+                case "setting":   // "키|값" (터미널 글꼴·크기는 메뉴·설정 창과 같은 길로)
+                    let a = arg.components(separatedBy: "|"), v = a.dropFirst().joined(separator: "|")
+                    if a[0] == "term_font", let d = Double(v) { setFontSize(CGFloat(d)) }
+                    else if a[0] == "term_face", let f = TermFont(rawValue: v) { setFace(f) }
+                    else { store?.setSetting(a[0], v) }
+                case "savemodel":   // "id|이름|방식|모델|작은 모델|URL|순서"
+                    let a = arg.components(separatedBy: "|") + Array(repeating: "", count: 7)
+                    if let p = ModelProfile.Provider(rawValue: a[2]) {
+                        store?.saveModel(ModelProfile(id: a[0], name: a[1], provider: p, model: a[3], smallModel: a[4], baseURL: a[5],
+                                                      sort: Int(a[6]) ?? 0))
+                    }
+                case "delmodel": store?.deleteModel(arg)
+                case "setkey":   // "이름|키" (빈 키 = 지우기)
+                    let a = arg.components(separatedBy: "|")
+                    store?.setKey(a[0], a.dropFirst().joined(separator: "|"))
+                case "addplace":   // "경로|노드 앞부분 (그 대화가 고름, 비워도 됨)"
+                    let a = arg.components(separatedBy: "|")
+                    if let id = store?.addPlace(a[0]), a.count > 1, let n = testID(a[1]) { store?.setPlace(n, id, true) }
+                case "renameplace":
+                    let a = arg.components(separatedBy: "|")
+                    if let p = testPlace(a[0]) { store?.renamePlace(p.id, a.count > 1 ? a[1] : "") }
+                case "removeplace": if let p = testPlace(arg) { store?.removePlace(p.id) }
+                case "limited", "strict":   // "노드|0·1"
+                    let a = arg.components(separatedBy: "|")
+                    if a.count == 2, let n = testID(a[0]) {
+                        if parts[0] == "limited" { store?.setWriteLimited(n, a[1] == "1") } else { store?.setWriteStrict(n, a[1] == "1") }
+                    }
+                case "folder":   // "노드|경로|0·1"
+                    let a = arg.components(separatedBy: "|")
+                    if a.count == 3, let n = testID(a[0]), let p = testPlace(a[1]) { store?.setPlace(n, p.id, a[2] == "1") }
+                case "settingsview":   // 파일: 이 앱이 읽은 설정 (모든 OS 판 앱 덤프의 prefs 와 같은 모양)
+                    if let s = store {
+                        let st = s.settings
+                        let view: [String: Any] = [
+                            "default_model": s.defaultModelID, "summary_model": s.summaryModelID,
+                            "skip_permissions": s.skipPermissions, "experimental": s.experimental,
+                            "show_agents": s.showAgents, "agents_webfetch": s.agentsWebFetch,
+                            "term_face": face.rawValue, "term_size": Double(fontSize),
+                            "or_small": st["or_small"] ?? "", "or_vision": st["or_vision"] ?? "", "custom_base_url": st["custom_base_url"] ?? "",
+                            "models": s.models.map { m -> [Any] in
+                                [m.id, m.name, m.provider.rawValue, m.model.map { $0 as Any } ?? NSNull(), m.smallModel.map { $0 as Any } ?? NSNull(),
+                                 m.baseURL.map { $0 as Any } ?? NSNull(), m.sort, s.isReady(m)]
+                            },
+                            "keys": Dictionary(uniqueKeysWithValues: ["openrouter", "anthropic", "custom"].map { ($0, s.keyStatus[$0] == true) }),
+                            "places": s.places.map { p -> [Any] in [p.title, p.path, p.exists, s.placeUsage(p.id)] },
+                            "scope": Dictionary(uniqueKeysWithValues: s.allNodes.filter { $0.writeLimited || $0.writeStrict }.map { ($0.id, s.sandboxKey($0.id)) }),
+                        ]
+                        if let d = try? JSONSerialization.data(withJSONObject: view, options: [.sortedKeys]) {
+                            try? d.write(to: URL(fileURLWithPath: arg))
+                        }
+                    }
                 case "removenode": if let n = store?.allNodes.first(where: { $0.id.hasPrefix(arg) }) { store?.removeNode(n.id) }
                 case "delspace": if let sp = store?.spaces.first(where: { $0.name == arg }) { store?.deleteSpace(sp.id) }
                 case "open": if let n = store?.allNodes.first(where: { $0.id.hasPrefix(arg) }) { open(n.id) }
