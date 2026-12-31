@@ -56,12 +56,13 @@ def steps(root):
     return [s.replace("@ROOT@", str(root)) for s in STEPS]
 
 
-def run_mac(app, root):
+def run_mac(app, root, lang="ko"):
     spec = ";;".join(["wait:6", *steps(root), "wait:2", "quit"])
     args = ["open", "-n", "-g", "-W"]
     for k, v in {**env(root), "CTXGRAPH_TEST_ACTIONS": spec}.items():
         args += ["--env", f"{k}={v}"]
-    subprocess.run([*args, str(app)], timeout=300, check=True)
+    # the Mac app goes by the bundle's preferred language, not CTXGRAPH_LANG: new workspace names must match
+    subprocess.run([*args, str(app), "--args", "-AppleLanguages", f"({lang})"], timeout=300, check=True)
 
 
 def run_app(exe, root):
