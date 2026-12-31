@@ -418,7 +418,7 @@ jobs:
           APP="$PKG/ctxgraph-app$EXT"; CLI="$PKG/ctxgraph$EXT"
           [ "$RUNNER_OS" = Linux ] && ldd "$APP" | grep 'not found' && exit 1
           D="$RUNNER_TEMP/gate"
-          read -r ALPHA BETA < <(python crates/ctxgraph-app/tools/gate/fixture.py "$D")
+          read -r ALPHA BETA < <(python crates/ctxgraph-app/tools/gate/fixture.py "$D" | tr -d '\r')   # Windows prints CRLF
           mkdir -p "$D/bin" "$D/trap"
           if [ "$RUNNER_OS" = Windows ]; then
             cp crates/ctxgraph-app/tools/gate/claude.cmd "$D/bin/"
