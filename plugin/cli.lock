@@ -1,0 +1,6 @@
+# written by tools/pin_plugin.py from the published release v0.3.0; the plugin runs no other file
+version 0.3.0
+url https://github.com/groothaha/ctx-graph/releases/download/v0.3.0
+universal-apple-darwin 90460dbfc3ebb62d536be1e331c86fed228fef5390d39ea24cd71baafa498363
+x86_64-unknown-linux-musl 21ca8c026c76c4e1dbe73f02bc62207b28c2dfecf58a6e5f8cabd2636b36cb8f
+x86_64-pc-windows-msvc 08b7c2f447b02fc3c86999f33362189920bdb6488242844425c232d18cadb674
