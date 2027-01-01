@@ -23,6 +23,7 @@ EN = {
     "CtxGraph 플러그인": "CtxGraph plugin",
     "켜져 있어요 · CtxGraph 플러그인": "On · CtxGraph plugin",
     "CtxGraph 플러그인 (Claude Code)": "CtxGraph plugin (Claude Code)",
+    "«%@» v%lld 가 «%@» 에 들어갔어요": "«%@» v%lld went into «%@»",
     "플러그인의 /ctx 를 써요": "The plugin's /ctx",
     "Claude Code 의 CtxGraph 플러그인이 훅과 /ctx 를 맡고 있어요. 이 앱은 같은 데이터를 보여 줘요. 플러그인을 끄면 여기서 켤 수 있어요.":
         "CtxGraph's Claude Code plugin handles the hooks and /ctx. This app shows the same data. Turn the plugin off to turn the hooks on here.",

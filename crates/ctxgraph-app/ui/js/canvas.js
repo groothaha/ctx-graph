@@ -1,5 +1,7 @@
 // GraphCanvas: blueprint grid, links with pins and tags, cards, ghosts, agent stacks, pan & zoom, and editing —
 // drag cards, drag a card's ⊕ onto another to link, drag the selected arrow's ends to rewire, right-click menus.
+// Hovering a line peeks at what goes in next (EdgePeek / PeekLayer); context going in runs a wave along its line and
+// fills the receiving pin (LinkView sweep / FlowMarks).
 import { t } from "./i18n.js";
 import { ago, esc, shortPath, now, duration as durationText } from "./fmt.js";
 import { icon } from "./icons.js";
@@ -7,7 +9,7 @@ import { onboardingHTML } from "./setup.js";
 import { layout, frameAt, NODE } from "./route.js";
 import {
   S, title, session, flow, traceStyle, badgeWidth, sources, targets, isBusy, scope, placeTitle, usualCwd,
-  worldRect, agentState, kindLabel, showAgents, agentsWebFetch,
+  worldRect, agentState, kindLabel, showAgents, agentsWebFetch, peekInfo, arrival, MOTION, reducedMotion,
 } from "./store.js";
 import { popup } from "./menu.js";
 import { moveCard, link as linkCards, rewire, nodeIDAt, clamp, nodeMenu, edgeMenu, ghostMenu, canvasMenu, agentMenu } from "./edits.js";
@@ -16,12 +18,16 @@ const MIN_ZOOM = 0.2, MAX_ZOOM = 2.5;
 const isMac = navigator.platform.startsWith("Mac");
 const AG = { width: 236, badge: 20, row: 22, gap: 4, maxRows: 10, indent: 12 };
 const chipX = d => 18 + Math.min(d, 3) * AG.indent;
+const SVG = "http://www.w3.org/2000/svg";
+const PEEK = { width: 320, delay: 250, reach: 7 };   // card width, hover time before it opens, screen px from a line
 
 export const vp = { zoom: 1, pan: { x: 0, y: 0 }, size: { w: 0, h: 0 }, needsFit: true, saved: new Map() };
 let el = {}, routes = new Map(), onChange = () => {};
 let drag = null;          // the pointer gesture in progress: pan, card, link (from ⊕) or rewire (an arrow's end)
 let drop = null;          // a conversation dragged from the list: {point, title, count}
 let menuAt = null;        // world point of the last right-click on empty canvas
+/** the line under the pointer (drawn 1px thicker), the pending open, and what the peek card shows: {id, at} (screen) */
+const peek = { id: null, timer: 0, at: null, shown: null, byFocus: false };
 /** while a card is dragged the 2 s refresh must not move it back */
 export const dragging = () => !!drag?.moved;
 
@@ -33,14 +39,18 @@ export function mountCanvas(root, changed) {
       <svg class="layer" id="ghost-links"></svg>
       <div id="ghosts"></div>
       <svg class="layer" id="links"></svg>
+      <svg class="layer" id="sweeps" aria-hidden="true"></svg>
       <div id="cards"></div>
       <svg class="layer" id="pins"></svg>
+      <svg class="layer" id="rings" aria-hidden="true"></svg>
       <div id="tags"></div>
       <div id="agents"></div>
       <div id="drop-card" hidden></div>
       <svg class="layer" id="preview"></svg>
       <div id="handles"></div>
     </div>
+    <div id="peek" role="tooltip" hidden></div>
+    <div id="announce" class="sr-only" aria-live="polite"></div>
     <div id="empty" hidden></div>
     <div id="notices" aria-live="polite"></div>
     <div id="inspector" role="complementary" aria-label="${esc(t("인스펙터"))}" hidden></div>
@@ -55,6 +65,8 @@ export function mountCanvas(root, changed) {
     root, grid: root.querySelector("#grid"), world: root.querySelector("#world"),
     ghostLinks: root.querySelector("#ghost-links"), ghosts: root.querySelector("#ghosts"),
     links: root.querySelector("#links"), cards: root.querySelector("#cards"), pins: root.querySelector("#pins"),
+    sweeps: root.querySelector("#sweeps"), rings: root.querySelector("#rings"), peek: root.querySelector("#peek"),
+    announce: root.querySelector("#announce"),
     tags: root.querySelector("#tags"), agents: root.querySelector("#agents"), empty: root.querySelector("#empty"),
     preview: root.querySelector("#preview"), handles: root.querySelector("#handles"), dropCard: root.querySelector("#drop-card"),
     notices: root.querySelector("#notices"), zoomLabel: root.querySelector("#zoom .z"),
@@ -112,6 +124,7 @@ export function fit() {
   applyView();
 }
 export function spaceChanged(from, to) {
+  hidePeek();
   vp.saved.set(from, { zoom: vp.zoom, pan: vp.pan });
   const s = vp.saved.get(to);
   if (s) { vp.zoom = s.zoom; vp.pan = clamped(s.pan, s.zoom); vp.needsFit = false; applyView(); }
@@ -129,8 +142,14 @@ export function revealCard(id) {
 }
 const toWorld = p => ({ x: (p.x - vp.pan.x) / vp.zoom, y: (p.y - vp.pan.y) / vp.zoom });
 
+let lastView = "";
 function applyView() {
-  el.world.style.transform = `translate(${vp.pan.x}px, ${vp.pan.y}px) scale(${vp.zoom})`;
+  const tf = `translate(${vp.pan.x}px, ${vp.pan.y}px) scale(${vp.zoom})`;
+  // moving or zooming the view closes the peek (the pointer is no longer on that line); compared with what was set, since
+  // the style reads back normalized
+  if (tf !== lastView && lastView && !peek.byFocus) hidePeek();
+  lastView = tf;
+  el.world.style.transform = tf;
   el.zoomLabel.textContent = `${Math.round(vp.zoom * 100)}%`;
   el.zoomLabel.setAttribute("aria-label", t("배율 %lld%%, 100%%로 되돌리기", Math.round(vp.zoom * 100)));
   drawGrid();
@@ -176,6 +195,7 @@ const center = id => { const n = S.hereIndex.get(id); return n ? { x: n.x, y: n.
 
 function bindPointer(root) {
   root.addEventListener("pointerdown", e => {
+    hidePeek();
     if (e.button !== 0 || e.ctrlKey && isMac || e.target.closest("#zoom, #inspector, #notices, .onboarding")) return;
     const base = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
     const end = e.target.closest("[data-end]"), lh = e.target.closest("[data-link]"), card = e.target.closest("[data-node]");
@@ -190,7 +210,8 @@ function bindPointer(root) {
   });
   root.addEventListener("pointermove", e => {
     const d = drag;
-    if (!d || e.pointerId !== d.id) return;
+    if (!d) { hover(e); return; }
+    if (e.pointerId !== d.id) return;
     const dx = e.clientX - d.x, dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < d.min) return;
     const first = !d.moved;
@@ -275,8 +296,19 @@ function bindPointer(root) {
   root.addEventListener("focusin", e => {
     const id = e.target.closest?.("[data-node]")?.dataset.node;
     if (id) revealCard(id);
+    // a line's tag reached with Tab opens the same peek as hovering the line
+    const tag = e.target.closest?.(".tag[data-edge]");
+    if (tag && e.target.matches?.(":focus-visible")) {
+      const r = el.root.getBoundingClientRect(), b = tag.getBoundingClientRect();
+      hidePeek();
+      peek.byFocus = true;
+      showPeek(tag.dataset.edge, { x: b.left + b.width / 2 - r.left, y: b.top + b.height / 2 - r.top });
+    }
   });
+  root.addEventListener("focusout", e => { if (peek.byFocus && e.target.closest?.(".tag[data-edge]")) hidePeek(); });
+  root.addEventListener("pointerleave", () => { if (!peek.byFocus) hidePeek(); });
   root.addEventListener("keydown", e => {
+    if (!peek.byFocus || e.key === "Escape") hidePeek();
     // ⌘↩ / Ctrl+↩ belongs to main.js (open in a terminal)
     if ((e.key === "Enter" || e.key === " ") && !e.metaKey && !e.ctrlKey && e.target.closest?.("#world [tabindex]")) {
       e.preventDefault();
@@ -287,6 +319,7 @@ function bindPointer(root) {
   root.addEventListener("pointercancel", up);
   root.addEventListener("wheel", e => {
     if (e.target.closest("#inspector")) return;
+    hidePeek();
     e.preventDefault();
     const r = root.getBoundingClientRect(), p = { x: e.clientX - r.left, y: e.clientY - r.top };
     let dy = -e.deltaY;
@@ -348,6 +381,163 @@ function nearestEdge(p, hereOnly = false) {
   }
   return best;
 }
+
+// ── peek: hovering a line (EdgePeek) ──
+/** the nearest line within 7 screen px, unless the pointer is on a card, a ghost or the panels over the graph */
+function hover(e) {
+  if (e.pointerType === "touch" || e.buttons) return;
+  const t0 = e.target;
+  if (t0.closest?.("[data-node], [data-ghost], [data-agent], [data-agents], [data-more], #handles, #inspector, #zoom, #notices, #empty")) {
+    if (!peek.byFocus) hidePeek();
+    return;
+  }
+  const r = el.root.getBoundingClientRect(), q = { x: e.clientX - r.left, y: e.clientY - r.top };
+  let best = t0.closest?.(".tag[data-edge]")?.dataset.edge ?? null;
+  if (!best) {
+    const p = toWorld(q);
+    let bd = PEEK.reach;
+    for (const [id, route] of routes) {
+      const d = route.distance(p) * vp.zoom;
+      if (d <= bd) { bd = d; best = id; }
+    }
+  }
+  if (!best) { if (!peek.byFocus) hidePeek(); return; }
+  if (peek.byFocus) hidePeek();
+  if (peek.id !== best) {
+    hidePeek();
+    peek.id = best;
+    redrawSoon();               // the hovered line gets 1px thicker
+  }
+  peek.at = q;
+  if (peek.shown || peek.timer) return;        // once open it stays where it opened
+  peek.timer = setTimeout(() => { peek.timer = 0; if (peek.id === best) showPeek(best, peek.at); }, PEEK.delay);
+}
+
+function hidePeek() {
+  clearTimeout(peek.timer);
+  const had = peek.id;
+  Object.assign(peek, { id: null, timer: 0, shown: null, at: null, byFocus: false });
+  if (el.peek && !el.peek.hidden) el.peek.hidden = true;
+  if (had) redrawSoon();
+}
+
+function showPeek(id, at) {
+  const l = S.visibleLinks.find(x => x.id === id) ?? S.ghostLinks.find(x => x.id === id);
+  const html = l && peekHTML(peekInfo(l));
+  if (!html) return;
+  // the 2 s refresh calls this again: measure and place only when it opens or its text changed
+  const same = peek.shown?.id === id && !el.peek.hidden && el.peek.dataset.html === html;
+  peek.shown = { id, at };
+  if (same) return;
+  el.peek.innerHTML = html;
+  el.peek.dataset.html = html;
+  el.peek.hidden = false;
+  placePeek(l, at);
+}
+
+function peekHTML(info) {
+  if (!info) return "";
+  const q = info.quiet ? " quiet" : "";
+  const lines = info.lines.length ? `<ul class="pk-lines${q}">${info.lines.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+  return `<div class="pk-h"><span class="pk-n">«${esc(info.from)}»</span><span class="pk-to" aria-hidden="true">→</span>` +
+    `<span class="pk-n">«${esc(info.to)}»</span></div><div class="pk-state${q}">${esc(info.state)}</div>${lines}` +
+    `<div class="pk-foot"><span>${esc(info.foot)}</span><span>${esc(t("클릭하면 자세히"))}</span></div>`;
+}
+
+/** of six spots around the pointer, the one that covers the fewest cards (this line's two ten times over), never the pointer */
+function placePeek(l, p) {
+  const w = PEEK.width, h = el.peek.offsetHeight || 150, g = 16, m = 8, W = vp.size.w, H = vp.size.h;
+  const fit = (x, y) => ({ x: Math.min(Math.max(m, x), Math.max(m, W - w - m)), y: Math.min(Math.max(m, y), Math.max(m, H - h - m)) });
+  const spots = [fit(p.x + g, p.y + g), fit(p.x + g, p.y - h - g), fit(p.x - w - g, p.y + g),
+                 fit(p.x - w - g, p.y - h - g), fit(p.x - w / 2, p.y + g), fit(p.x - w / 2, p.y - h - g)];
+  const cards = S.nodes.map(n => {
+    const f = frameAt(n);
+    return { x: f.x * vp.zoom + vp.pan.x - 6, y: f.y * vp.zoom + vp.pan.y - 6, w: f.w * vp.zoom + 12, h: f.h * vp.zoom + 12,
+             k: n.id === l.src || n.id === l.dst ? 10 : 1 };
+  });
+  const cost = s => {
+    let c = 0;
+    for (const r of cards) {
+      const ix = Math.min(s.x + w, r.x + r.w) - Math.max(s.x, r.x), iy = Math.min(s.y + h, r.y + r.h) - Math.max(s.y, r.y);
+      if (ix > 0 && iy > 0) c += ix * iy * r.k;
+    }
+    if (p.x >= s.x - 6 && p.x <= s.x + w + 6 && p.y >= s.y - 6 && p.y <= s.y + h + 6) c += 1e9;
+    return c;
+  };
+  const best = spots.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+  el.peek.style.left = `${Math.round(best.x)}px`;
+  el.peek.style.top = `${Math.round(best.y)}px`;
+}
+
+/** screen checks: the peek's text, or null when closed */
+export const peekText = () => (el.peek && !el.peek.hidden ? el.peek.innerText : null);
+let lastHover = null;
+/** screen checks: hover a point on a line, as the pointer would */
+export function hoverLine(id) {
+  const r = routes.get(id);
+  if (!r) return false;
+  const [a, b] = r.segments.reduce((x, y) => (Math.hypot(y[1].x - y[0].x, y[1].y - y[0].y) > Math.hypot(x[1].x - x[0].x, x[1].y - x[0].y) ? y : x));
+  // a third of the way along its longest run: on the line itself, clear of the tag in the middle
+  const w = { x: a.x + (b.x - a.x) * 0.3, y: a.y + (b.y - a.y) * 0.3 }, box = el.root.getBoundingClientRect();
+  // off screen (the terminal pane took the room): bring it into view first, as the user would
+  if (w.x * vp.zoom + vp.pan.x < 20 || w.x * vp.zoom + vp.pan.x > vp.size.w - 20 || w.y * vp.zoom + vp.pan.y < 20 || w.y * vp.zoom + vp.pan.y > vp.size.h - 20) {
+    vp.pan = clamped({ x: vp.size.w / 2 - w.x * vp.zoom, y: vp.size.h / 2 - w.y * vp.zoom }, vp.zoom);
+    vp.needsFit = false;
+    applyView();
+  }
+  const cx = box.left + w.x * vp.zoom + vp.pan.x, cy = box.top + w.y * vp.zoom + vp.pan.y;
+  const target = document.elementFromPoint(cx, cy) ?? el.root;
+  lastHover = `${Math.round(cx)},${Math.round(cy)} ${target.id || target.className?.baseVal || target.className || target.tagName}`;
+  target.dispatchEvent(new PointerEvent("pointermove", { clientX: cx, clientY: cy, bubbles: true, pointerType: "mouse" }));
+  return true;
+}
+
+// ── context going in: the wave along the line, then the receiving pin fills (LinkView sweep, FlowMarks) ──
+/** [{id}] of links that just got context: a bright stretch runs from the sending pin to the receiving one, then a ring
+ *  opens around the receiving pin as it fills. Reduced motion: no wave, the pin fills with a fading ring. */
+export function playArrivals(list) {
+  const rm = reducedMotion(), sweep = MOTION.sweep * 1000;
+  for (const { id } of list) {
+    const r = routes.get(id);
+    if (!r) continue;
+    if (!rm) {
+      const p = document.createElementNS(SVG, "path");
+      p.setAttribute("d", r.d);
+      p.setAttribute("class", "sweep");
+      el.sweeps.append(p);
+      const len = p.getTotalLength(), seg = 0.22 * len;
+      p.style.strokeDasharray = `${seg} ${len + seg}`;
+      p.style.strokeDashoffset = `${seg}`;
+      const a = p.animate([{ strokeDashoffset: seg }, { strokeDashoffset: seg - len }],
+                          { duration: sweep, easing: "cubic-bezier(0.45, 0, 0.55, 1)", fill: "forwards" });
+      a.finished.then(() => p.remove(), () => p.remove());
+    }
+    setTimeout(() => ring(id), rm ? 0 : sweep);
+  }
+}
+
+function ring(id) {
+  const r = routes.get(id);           // where the line is now (a card may have moved meanwhile)
+  if (!r) return;
+  const rm = reducedMotion(), e = r.end, g = document.createElementNS(SVG, "g");
+  g.innerHTML = `<rect class="ring" x="${e.x - 6}" y="${e.y - 6}" width="12" height="12" rx="3" vector-effect="non-scaling-stroke"/>` +
+    `<g class="pulse">${pin(e, true, "var(--flow)")}</g>`;
+  el.rings.append(g);
+  const [rg, pulse] = g.children, life = 900 * MOTION.slow;
+  const a = rg.animate(rm ? [{ opacity: 0.85 }, { opacity: 0 }] : [{ opacity: 0.85, transform: "scale(1)" }, { opacity: 0, transform: "scale(4.33)" }],
+                       { duration: life, easing: "cubic-bezier(0.5, 1, 0.89, 1)", fill: "forwards" });
+  if (!rm) pulse.animate([{ transform: "scale(1)" }, { transform: "scale(1.35)" }, { transform: "scale(1)" }], { duration: 250 * MOTION.slow, easing: "ease-in-out" });
+  a.finished.then(() => g.remove(), () => g.remove());
+}
+
+/** a screen reader hears it once (the live region only speaks when its text changes) */
+export function announce(text) {
+  el.announce.textContent = "";
+  requestAnimationFrame(() => { el.announce.textContent = text; });
+}
+/** screen checks: what is moving right now */
+export const motionDump = () => ({ sweeps: el.sweeps?.childElementCount ?? 0, rings: el.rings?.childElementCount ?? 0, announce: el.announce?.textContent ?? "",
+                                   hovered: peek.id, hoverAt: lastHover });
 
 let soon = 0;
 function redrawSoon() {
@@ -450,20 +640,27 @@ export function render() {
     const ghost = !S.hereIndex.has(l.src) || !S.hereIndex.has(l.dst);
     const st = traceStyle(f);
     const op = ghost ? ' opacity="0.6"' : "";
-    pins += `<g${op}>${pin(r.start, true, st.color)}${pin(r.end, f.done, st.color)}</g>`;
+    // context that just went in: the receiving pin stays empty until the wave reaches it, then glows yellow for a moment
+    const a = arrival(l.id, at), waiting = a && !reducedMotion() && at - a.at < MOTION.sweep;
+    pins += `<g${op}>${pin(r.start, true, st.color)}${pin(r.end, a ? !waiting : f.done, a ? "var(--flow)" : st.color)}</g>`;
     if (!f.done) {
       const lab = r.label, full = f.short(at);
       const text = badgeWidth(full) * 1.05 <= lab.room - 24 ? full : f.tiny(at);
-      const help = ghost ? "" : `${t("«%@» → «%@»: 맥락이 화살표 방향으로 들어가요", title(l.src), title(l.dst))}\n${f.stageText(at)}`;
+      // no title tooltip: hovering the line (or focusing this tag) opens the peek, which says more
+      const help = ghost ? "" : `${t("«%@» → «%@»: 맥락이 화살표 방향으로 들어가요", title(l.src), title(l.dst))}. ${f.stageText(at)}`;
       tags += `<div class="tag ${f.tagClass}" data-edge="${esc(l.id)}"${ghost ? "" : ' tabindex="0" role="button"'} style="left:${lab.at.x}px;top:${lab.at.y}px;` +
         `border-color:color-mix(in srgb, currentColor 35%, transparent)${ghost ? ";opacity:0.6;pointer-events:none" : ""}"` +
-        ` title="${esc(help)}">${esc(text)}</div>`;
+        `${ghost ? "" : ` aria-label="${esc(help)}" aria-describedby="peek"`}>${esc(text)}</div>`;
     }
   }
   el.pins.innerHTML = pins;
   el.tags.innerHTML = tags;
   el.agents.innerHTML = showAgents() ? S.nodes.map(n => agentStackHTML(n, at)).join("") : "";
   el.handles.innerHTML = handlesHTML();
+  // an open peek follows the data (a summary landing, context going in); a line that went away closes it
+  if (peek.shown) {
+    if (routes.has(peek.shown.id)) showPeek(peek.shown.id, peek.shown.at); else hidePeek();
+  }
 
   el.empty.hidden = S.nodes.length > 0 || S.ghosts.length > 0;
   // written only when it changes, so a focused button keeps its focus through the 2 s refresh
@@ -500,7 +697,7 @@ function linkSVG(l, f, ghost) {
   const op = ghost ? ` opacity="${sel ? 0.85 : 0.5}"` : "";
   return `<g${op}>` +
     (sel ? `<path d="${r.d}" fill="none" stroke="var(--title-16)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>` : "") +
-    `<path class="${st.moving ? "moving" : ""}" d="${r.d}" fill="none" stroke="${st.color}" stroke-width="${st.width}" stroke-linejoin="round"${dash}/>` +
+    `<path class="${st.moving ? "moving" : ""}" d="${r.d}" fill="none" stroke="${st.color}" stroke-width="${st.width + (peek.id === l.id ? 1 : 0)}" stroke-linejoin="round"${dash}/>` +
     `<path d="${r.chevronD(tag, 40)}" fill="none" stroke="${st.color}" stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter"/>` +
     `</g>`;
 }

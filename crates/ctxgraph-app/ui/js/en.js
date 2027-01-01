@@ -97,6 +97,7 @@ export const EN = {
 "~/.claude/settings.json 에 훅을 넣어요. 원래 파일은 옆에 백업해요.": "Adds hooks to ~/.claude/settings.json. The original file is backed up next to it.",
 "~/.config/openrouter/key 에서 가져오기": "Import from ~/.config/openrouter/key",
 "~/.config/openrouter/or.zsh 의 OR_MODELS 를 OpenRouter 프로필로": "Turns OR_MODELS in ~/.config/openrouter/or.zsh into OpenRouter profiles",
+"«%@» v%lld 가 «%@» 에 들어갔어요": "«%@» v%lld went into «%@»",
 "«%@» — 연결이 끊겼다는 안내가 한 번 들어가요": "«%@» — a one-time note that the link was removed",
 "«%@» → «%@»: 맥락이 화살표 방향으로 들어가요": "«%@» → «%@»: context flows in the arrow's direction",
 "«%@» → 이 대화: ": "«%@» → this conversation: ",

@@ -2,8 +2,10 @@
 // that outlives the app (Rust: term.rs → ctxgraph::pty): quitting only lets go, the next start attaches again and the
 // screen comes back. Closing a tab is the only thing that ends its program.
 // Mac app parts ported: TerminalManager (Terminals.swift), TabStrip / TabChip / TabDot / TabBody and the
-// cards under it (TermViews.swift), the font settings, reopening for a new folder scope, the tab menu (TabMenu) and
-// putting idle conversations to sleep (sleepIdle). Not yet: split panes, vertical tabs, notifications.
+// cards under it (TermViews.swift), the font settings, reopening for a new folder scope, the tab menu (TabMenu),
+// putting idle conversations to sleep (sleepIdle) and the line over the tab (ContextBar + IncomingFlows: model, folder,
+// each incoming context's state, "v3 arrived" right after it goes in). Not yet: split panes, vertical tabs,
+// notifications, the branch and ports in that line.
 import { Terminal } from "../vendor/xterm/xterm.mjs";
 import { FitAddon } from "../vendor/xterm/addon-fit.mjs";
 import { Unicode11Addon } from "../vendor/xterm/addon-unicode11.mjs";
@@ -12,7 +14,7 @@ import { t } from "./i18n.js";
 import { esc, oneLine, basename, shortPath, env as fmtEnv } from "./fmt.js";
 import { icon } from "./icons.js";
 import { popup, pickMenu } from "./menu.js";
-import { S, node, session, title as nodeTitle, spaceName } from "./store.js";
+import { S, node, session, title as nodeTitle, spaceName, sources, targets, scope, placeTitle, flow, arrival, linkId } from "./store.js";
 import { termFace, termSize, termFamily, sandboxKey } from "./settings.js";
 
 let invoke = null, on = {}, el = {};
@@ -43,16 +45,20 @@ export function mountTerms(root, invokeFn, handlers) {
         <button type="button" class="tbtn" data-act="hide">${icon("sidebarRight")}</button>
       </div>
     </div>
+    <div class="tbar" hidden></div>
     <div class="tbody" role="tabpanel">
       <div class="thosts"></div>
       <div class="tover" aria-live="polite"></div>
     </div>`;
   el = { root, chips: root.querySelector(".tchips"), hosts: root.querySelector(".thosts"), over: root.querySelector(".tover"),
+         bar: root.querySelector(".tbar"),
          split: document.getElementById("tsplit") };
   const label = (sel, text) => { const b = root.querySelector(sel); b.title = text; b.setAttribute("aria-label", text); };
   label('[data-act="shell"]', t("새 셸"));
   label('[data-act="hide"]', t("터미널 패널 숨기기 (⌘J)"));
   root.addEventListener("click", onClick);
+  // a name in the line over the tab selects its arrow on the graph
+  el.bar.addEventListener("click", e => { const b = e.target.closest?.("[data-src]"); if (b) on.selectEdge?.(b.dataset.src); });
   el.chips.addEventListener("contextmenu", e => {
     const c = e.target.closest?.("[data-tab]");
     if (!c) return;
@@ -252,9 +258,55 @@ export function renderTerms() {
   if (showsTerminal(views.get(cur))) useGL(views.get(cur));
   const over = cur ? overHTML(tabs.find(x => x.id === cur), views.get(cur)) : emptyHTML();
   if (over !== el.over.dataset.html) { el.over.innerHTML = over; el.over.dataset.html = over; }
+  const bar = cur ? barHTML(tabs.find(x => x.id === cur)) : "";
+  if (bar !== el.bar.dataset.html) {
+    const keep = document.activeElement?.closest?.(".tbar [data-src]")?.dataset.src;
+    el.bar.innerHTML = bar;
+    el.bar.dataset.html = bar;
+    el.bar.hidden = !bar;
+    if (keep) el.bar.querySelector(`[data-src="${CSS.escape(keep)}"]`)?.focus();
+  }
   // a conversation put to sleep wakes as soon as its tab is on screen again
   if (visible && views.get(cur)?.slept) queueMicrotask(() => wake(cur));
 }
+
+/** the line over the tab: model · folder · work folders · incoming context, each with its state · what it sends to.
+ *  Each part carries its own separator, so a part the pane is too narrow for (CSS container query) leaves no stray dot. */
+function barHTML(tab) {
+  if (!tab) return "";
+  const shell = tab.kind === "shell", id = tab.id, at = Date.now() / 1000;
+  const part = (cls, html) => `<span class="part ${cls}">${html}</span>`;
+  const parts = [];
+  if (shell) parts.push(part("p-kind", `${icon("terminal", "bi")}<span>${esc(t("셸"))}</span>`));
+  else {
+    const m = S.snap?.models?.find(x => x.id === tab.model)?.name;
+    if (m) parts.push(part("p-model", `<span class="ell" title="${esc(m)}">${esc(m)}</span>`));
+  }
+  const dir = shortPath(node(id)?.cwd ?? session(id)?.cwd ?? tab.cwd);
+  parts.push(part("p-path", `<span class="ell" title="${esc(dir)}">${esc(dir)}</span>`));
+  if (!shell) {
+    const sc = scope(id);
+    if (sc) parts.push(part("p-scope lead", `${icon("folder", sc.length ? "bi" : "bi fail")}<span class="ell">${esc(sc.length ? sc.map(placeTitle).join(", ") : t("작업 폴더 없음"))}</span>`));
+    const inc = sources(id);
+    if (inc.length) {
+      const items = inc.map(src => {
+        const l = { src, dst: id, id: linkId(src, id) }, f = flow(l), a = arrival(l.id, at);
+        const name = `<span class="nm">«${esc(oneLine(nodeTitle(src), 18))}»</span>`;
+        const state = a ? `<span class="arr">${esc(t("v%lld 들어옴", a.version))}</span>`
+          : f ? `<span class="st ${f.done ? "" : f.labelClass}">${esc(f.short(at))}</span>` : "";
+        const help = f ? `«${nodeTitle(src)}»: ${f.stageText(at)}` : "";
+        return `<button type="button" class="tsrc" data-src="${esc(l.id)}" title="${esc(help)}">${name}${state}</button>`;
+      });
+      parts.push(part("p-in lead", `${icon("arrowDownLeft", "bi in")}<span class="lbl">${esc(t("받는 맥락:"))}</span>${items.join("")}`));
+    }
+    const out = targets(id);
+    if (out.length) parts.push(part("p-out lead", `${icon("arrowUpRight", "bi")}<span class="ell">${esc(t("보냄: ") + out.map(nodeTitle).join(", "))}</span>`));
+  }
+  return parts.join("");
+}
+
+/** screen checks: the line over the terminal */
+export const barText = () => (el.bar && !el.bar.hidden ? el.bar.innerText.replace(/\s+/g, " ").trim() : null);
 
 /** CTXGRAPH_TEST_DUMP: tabs and what each terminal shows */
 export function termsDump() {

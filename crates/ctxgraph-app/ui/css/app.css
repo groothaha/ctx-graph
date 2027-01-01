@@ -21,6 +21,7 @@
   --flow-55: rgba(201, 138, 18, 0.55);
   --flow-18: rgba(201, 138, 18, 0.18);
   --flow-text: #8A5A00;
+  --wave: #C98A12;          /* the stretch that runs along a line as context goes in (Ink.flowBright; amber here: pale yellow vanishes on a light board) */
   --pipe: #A8B3C2;
   --fail: #D23C3C;
   --ok: #1F8A4C;
@@ -67,6 +68,7 @@
     --flow-55: rgba(244, 181, 74, 0.55);
     --flow-18: rgba(244, 181, 74, 0.18);
     --flow-text: #F4B54A;
+    --wave: #FFF4D9;
     --pipe: #3A4A60;
     --fail: #FF6D6D;
     --ok: #5BC98A;
@@ -254,6 +256,40 @@ body.list-drag, body.list-drag * { cursor: copy !important; user-select: none; }
 @keyframes march { to { stroke-dashoffset: -8; } }
 path.moving { animation: march 0.4s linear infinite; }
 @media (prefers-reduced-motion: reduce) { path.moving { animation: none; } .agent-dot.running { animation: none; } }
+
+/* context going in: a bright stretch runs along the line, then a ring opens around the receiving pin as it fills */
+.sweep { fill: none; stroke: var(--wave); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.ring { fill: none; stroke: var(--flow); stroke-width: 2; }
+.ring, .pulse { transform-box: fill-box; transform-origin: center; }
+
+/* peek: hovering a line shows what goes in with the receiver's next message (PeekCard) */
+#peek {
+  position: absolute; z-index: 30; width: 320px; padding: 12px 14px 10px; pointer-events: none;
+  background: var(--card); border-radius: 8px; color: var(--title); font-size: 12px; line-height: 1.35;
+  box-shadow: inset 0 0 0 1px var(--ring-hover), 0 6px 24px rgba(0, 0, 0, 0.22);
+}
+@keyframes peek-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) { #peek { animation: peek-in 0.12s ease-out; } }
+#peek .pk-h { display: flex; gap: 5px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+#peek .pk-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#peek .pk-to { flex: none; color: var(--flow); }
+#peek .pk-state { margin-top: 2px; font-weight: 500; color: var(--flow-text); }
+#peek .pk-state.quiet, #peek .pk-lines.quiet { color: var(--meta); }
+#peek .pk-lines { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--ring); display: flex; flex-direction: column; gap: 3px; }
+#peek .pk-lines li {
+  position: relative; padding-left: 11px; overflow: hidden;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+#peek .pk-lines li::before { content: ""; position: absolute; left: 0; top: 0.55em; width: 4px; height: 4px; border-radius: 50%; background: var(--flow); }
+#peek .pk-lines.quiet li::before { background: var(--pipe); }
+#peek .pk-foot {
+  display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--ring);
+  font-size: 11px; color: var(--meta); white-space: nowrap;
+}
+#peek .pk-foot span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* heard by a screen reader, not seen */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* agents hanging under a card */
 .agents { position: absolute; width: 236px; }
@@ -675,6 +711,38 @@ path.moving { animation: march 0.4s linear infinite; }
 .tbtn { width: 26px; height: 24px; border: 0; border-radius: 5px; background: none; display: grid; place-items: center;
         color: var(--text-2); cursor: pointer; }
 .tbtn:hover { color: var(--text); background: var(--fill-2); }
+/* the line over the tab (ContextBar): model · folder · incoming context with its state · what it sends to */
+.tbar {
+  flex: none; height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 12px; overflow: hidden; white-space: nowrap;
+  font-size: 12px; color: var(--text-2); background: var(--window); border-bottom: 1px solid var(--separator);
+  container-type: inline-size;
+}
+.tbar .part { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 6px; }
+.tbar .part.lead::before, .tbar .p-model::after { content: "·"; flex: none; color: var(--text-3); }
+.tbar .ell { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* when it doesn't fit, what it sends to gives way first, then the model name, then the folder; the incoming context
+   keeps its room, and a narrow pane drops whole parts rather than cutting words */
+.tbar .p-model { flex-shrink: 6; min-width: 44px; }
+.tbar .p-path { flex-shrink: 0.4; min-width: 56px; }
+.tbar .p-out { flex-shrink: 10; }
+.tbar .p-in { overflow: hidden; }
+@container (max-width: 720px) { .tbar .p-out { display: none; } }
+@container (max-width: 600px) { .tbar .p-model { display: none; } }
+@container (max-width: 470px) { .tbar .p-in .lbl { display: none; } }
+.tbar .lbl, .tbar .nm { flex: none; }
+.tbar .icon.bi { flex: none; width: 12px; height: 12px; }
+.tbar .icon.bi.in { color: var(--accent); }
+.tbar .icon.bi.fail { color: var(--fail); }
+.tsrc {
+  flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 5px;
+  border: 0; border-radius: 4px; background: none; font: inherit; color: var(--text); cursor: pointer;
+}
+.tsrc:hover { background: var(--fill-2); }
+.tsrc:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.tsrc .st { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.tsrc .st.c-flow { color: var(--flow-text); }
+.tsrc .st.c-fail { color: var(--fail); }
+.tsrc .arr { flex: none; padding: 0 6px; border-radius: 99px; background: var(--flow-18); color: var(--flow-text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .tbody { position: relative; flex: 1; min-height: 0; background: var(--term-bg); }
 .thosts { position: absolute; inset: 0; }
 /* every terminal keeps its size while hidden, so it can be measured and fitted at any time; hidden ones also sit outside

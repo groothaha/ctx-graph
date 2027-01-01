@@ -422,6 +422,67 @@ jobs:
           assert "v3 token endpoint" in g["inspector"], g["inspector"]          # its report
           print("ok")
           PY
+      - name: Context going in shows on the line, over the terminal and in the peek
+        # the demo graph in English: Frontend opens in a tab (a stand-in claude). Hovering Backend API → Frontend peeks at
+        # what Frontend's next message carries (changes only, v2 → v3). Then Claude Code "sends a message" in Frontend:
+        # the real hook delivers v3, the app notices on its next read, runs the wave along that line, says so to a screen
+        # reader and shows "v3 arrived" over the terminal for a moment
+        timeout-minutes: 5
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          APP="$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app$EXT"
+          CLI="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/ctxgraph$EXT"
+          FAKE="$GITHUB_WORKSPACE/crates/ctxgraph-app/tools/fake_claude.py"
+          D="$RUNNER_TEMP/flow"
+          CTXGRAPH_BIN="$CLI" python tools/demo_graph.py "$D" --lang en
+          PY=$(python -c "import sys; print(sys.executable)")
+          if [ "$RUNNER_OS" = Windows ]; then
+            printf '@"%s" -X utf8 "%s" %%*\r\n' "$PY" "$FAKE" > "$D/claude.cmd"; export CTXGRAPH_CLAUDE="$D/claude.cmd"
+          else
+            printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$PY" "$FAKE" > "$D/claude"; chmod +x "$D/claude"; export CTXGRAPH_CLAUDE="$D/claude"
+          fi
+          mkdir -p "$D/live"; touch "$D/home/.zshrc" "$D/home/.bashrc"
+          export FAKE_CLAUDE_LIVE="$D/live"
+          export HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" CTXGRAPH_LANG=en
+          RUN=()
+          if [ "$RUNNER_OS" = Linux ]; then RUN=(xvfb-run -a); export WEBKIT_DISABLE_DMABUF_RENDERER=1; fi
+          I=d0a1b2c3-0000-4000-8000-00000000000
+          A="wait:4000;;open:${I}3;;wait:3000;;hover:${I}1|${I}3;;wait:800;;look:peek;;arrival:60000;;look:arrived;;wait:3500;;look:after;;dump"
+          CTXGRAPH_WINDOW_SIZE=1400x860 CTXGRAPH_TEST_DUMP="$D/flow.json" CTXGRAPH_TEST_ACTIONS="$A" "${RUN[@]}" "$APP" &
+          APP_PID=$!
+          # the tab is open once the stand-in claude has started; the peek is looked at a few seconds later
+          for i in $(seq 1 90); do grep -q "${I}3" "$D/live/launches.log" 2>/dev/null && break; sleep 1; done
+          grep -q "${I}3" "$D/live/launches.log"
+          sleep 8
+          "$CLI" hook < "$D/send-frontend.json" > "$D/hook-out.json"
+          wait $APP_PID
+          python - "$D" <<'PY'
+          import json, os, sqlite3, sys
+          D = sys.argv[1]
+          I = "d0a1b2c3-0000-4000-8000-00000000000"
+          d = json.load(open(os.path.join(D, "flow.json"), encoding="utf-8"))
+          L = d["looks"]
+          print(json.dumps(L, ensure_ascii=False, indent=1))
+          assert d["errors"] == [], d["errors"]
+          peek = L["peek"]["peek"] or ""
+          assert "«Backend API»" in peek and "«Frontend»" in peek and "changes only (v2 → v3)" in peek, peek
+          bar = L["peek"]["bar"] or ""
+          assert "Incoming context:" in bar and "«Backend API»" in bar and "v3 on next message" in bar, bar
+          a = L["arrived"]
+          assert "0001>0003 v3" in a["arrivals"], a["arrivals"]                 # noticed on the next read
+          assert "v3 arrived" in (a["bar"] or ""), a["bar"]                      # over the terminal
+          assert "«Backend API» v3 went into «Frontend»" in a["announce"], a    # for a screen reader
+          assert a["sweeps"] + a["rings"] >= 1, a                                # the wave, or past it the ring at the pin
+          z = L["after"]
+          assert z["sweeps"] == 0 and z["rings"] == 0, z                         # and then it's quiet again
+          assert "v3 arrived" not in (z["bar"] or "") and "«Backend API» ✓ up to date" in (z["bar"] or ""), z["bar"]
+          con = sqlite3.connect(os.path.join(D, "data", "graph.sqlite"))
+          got = con.execute("SELECT version FROM injections WHERE source=? AND target=?", (I + "1", I + "3")).fetchone()
+          assert got == (3,), got
+          ctx = json.load(open(os.path.join(D, "hook-out.json"), encoding="utf-8"))["hookSpecificOutput"]["additionalContext"]
+          assert "Backend API" in ctx, ctx[:400]
+          print("ok")
+          PY
       - name: Same edits as the Mac app give the same rows
         # the Mac app (a test build) and this app run one sequence of edits on two copies of the demo graph
         if: runner.os == 'macOS'

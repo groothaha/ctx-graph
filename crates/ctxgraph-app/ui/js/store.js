@@ -1,6 +1,6 @@
 // GraphStore (read-only part) + FlowStatus + Flow, from the Swift app. Same rules, same data, no writes.
 import { t } from "./i18n.js";
-import { oneLine, clock, duration, now } from "./fmt.js";
+import { oneLine, clock, duration, now, ago } from "./fmt.js";
 import { frameAt, NODE } from "./route.js";
 
 export const MAIN = "main";
@@ -14,6 +14,7 @@ export const S = {
   pairs: new Map(), spaces: [], space: MAIN,
   sessions: [], sessionIndex: new Map(),
   received: new Map(), activity: new Map(), agents: new Map(),
+  arrivals: new Map(),            // link id → {version, at}: context that just went in (FlowStatus.arrivals)
   places: [], nodePlaces: new Map(), settings: {}, health: [],
   selection: null,                // {kind: "node"|"edge"|"agent", id}
   expandedAgents: new Set(),
@@ -21,6 +22,17 @@ export const S = {
 };
 
 export const linkId = (src, dst) => `${src}>${dst}`;
+
+/** the wave along a line and the glow after it, in seconds (FlowStatus.sweep / afterglow); CTXGRAPH_SLOWMO=<factor> slows
+ *  both for screen checks and demo recordings */
+export const MOTION = {
+  slow: 1,
+  get sweep() { return 0.95 * this.slow; },
+  get afterglow() { return 1.7 * this.slow; },
+  get life() { return this.sweep + this.afterglow; },
+};
+export const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+let loaded = false;               // the first snapshot only sets the baseline: nothing in it counts as just arrived
 const pairKey = (x, y) => (x < y ? `${x}|${y}` : `${y}|${x}`);
 
 export function sessionTitle(s) {
@@ -41,7 +53,7 @@ export function setSessions(rows) {
   S.sessionIndex = new Map(list.map(s => [s.session_id, s]));
 }
 
-/** reloadGraph */
+/** reloadGraph. Returns the links whose receiver just got a new version (noteArrivals): [{id, version}] */
 export function setSnapshot(snap) {
   S.snap = snap;
   const t0 = snap.now;
@@ -115,6 +127,7 @@ export function setSnapshot(snap) {
   S.health = Object.keys(S.settings).filter(k => k.startsWith("health_") && S.settings[k]).sort().map(k => S.settings[k]);
   const rec = new Map();
   for (const r of snap.injections) rec.set(linkId(r.source, r.target), { version: r.version ?? 0, at: r.at ?? 0, srcAt: r.src_at });
+  const fresh = noteArrivals(rec, snap.now);
   S.received = rec;
   S.activity = new Map(Object.entries(snap.activity ?? {}).map(([k, v]) => [k, { size: v.size, mtime: v.mtime, hasNew: v.has_new }]));
   S.spaces = sp;
@@ -128,6 +141,36 @@ export function setSnapshot(snap) {
   }
   if (!sp.some(s => s.id === S.space)) S.space = MAIN;
   applySpace();
+  return fresh;
+}
+
+/** a received version that is new or went up = context just went in (not on the first read, not for old records) */
+function noteArrivals(rec, at) {
+  const fresh = [];
+  if (loaded) {
+    for (const [id, r] of rec) {
+      if (r.at > at - 15 && r.version > (S.received.get(id)?.version ?? -1)) fresh.push({ id, version: r.version });
+    }
+  }
+  loaded = true;
+  const t0 = now();
+  for (const f of fresh) S.arrivals.set(f.id, { version: f.version, at: t0 });
+  return fresh;
+}
+
+/** arrivals still on screen (the wave, then the glow); older ones are dropped */
+export function arrival(id, at = now()) {
+  const a = S.arrivals.get(id);
+  if (!a) return null;
+  if (at - a.at < MOTION.life) return a;
+  S.arrivals.delete(id);
+  return null;
+}
+
+/** screen checks: as if context had just gone into this link (FlowStatus.simulateArrival) */
+export function simulateArrival(id, version) {
+  S.arrivals.set(id, { version, at: now() });
+  return [{ id, version }];
 }
 
 /** only the current workspace's nodes and links */
@@ -386,6 +429,37 @@ export class Flow {
       default: return this.lag ?? 1e12;
     }
   }
+}
+
+/** what hovering a line shows (PeekInfo): the two ends, what goes in with the next message (or went in last), the first
+ *  lines of it, and how old it is. quiet = nothing new to deliver (dimmed) */
+export function peekInfo(l, at = now()) {
+  const src = node(l.src), f = flow(l);
+  if (!src || !f) return null;
+  const from = oneLine(title(l.src), 24), to = oneLine(title(l.dst), 24);
+  const v = src.version, got = S.received.get(l.id);
+  if (v === 0) return { from, to, state: f.stageText(at), quiet: true, lines: [], foot: t("요약이 생기면 다음 메시지부터 들어가요") };
+  if (got?.version !== v) {
+    // one version behind: only the changes go in; otherwise the whole summary
+    const delta = got && got.version === v - 1 && src.delta;
+    return {
+      from, to, quiet: false,
+      state: delta ? t("다음 메시지에 들어가요 · 바뀐 부분만 (v%lld → v%lld)", v - 1, v) : t("다음 메시지에 들어가요 · 전체 요약 (v%lld)", v),
+      lines: firstLines(delta || src.summary || ""),
+      foot: t("요약 v%lld · %@ 대화까지", v, ago(src.srcAt ?? src.summaryAt)),
+    };
+  }
+  return {
+    from, to, quiet: true,
+    state: f.done ? t("✓ 최신 내용까지 전달됨 (v%lld)", v) : t("받은 v%lld · %@", v, f.stageText(at, true)),
+    lines: firstLines(src.summary ?? ""), foot: t("%@ 들어감", ago(got?.at)),
+  };
+}
+
+/** a summary's first lines (no headings, tags or blank lines; list markers and bold marks taken off) */
+function firstLines(text, n = 3) {
+  return String(text).split(/\r?\n/).map(x => x.trim()).filter(x => x && !x.startsWith("#") && !x.startsWith("<")).slice(0, n)
+    .map(x => oneLine(x.replace(/^[-*•·0-9.) ]+/, "").replaceAll("**", ""), 90)).filter(Boolean);
 }
 
 /** badge width estimate (10pt: Hangul ≈ 10.5, ASCII ≈ 6.2, plus padding) */

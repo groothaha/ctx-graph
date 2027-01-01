@@ -1,15 +1,17 @@
 // Entry: load data from the Rust side, keep it fresh (graph every 2 s, conversation list after each 30 s scan).
 import { t, setLang, LANG } from "./i18n.js";
 import { env as fmtEnv, ago, esc } from "./fmt.js";
-import { S, setSnapshot, setSessions, switchSpace, reveal, spaceName, flow, title, sessionTitle, otherSpaceName, isHere } from "./store.js";
-import { mountCanvas, render, fitTexts, fit, step, setZoom, spaceChanged, revealCard, setNotices, dragging, menuPoint, vp } from "./canvas.js";
+import { S, setSnapshot, setSessions, switchSpace, reveal, spaceName, flow, title, sessionTitle, otherSpaceName, isHere,
+         MOTION, simulateArrival, linkId } from "./store.js";
+import { mountCanvas, render, fitTexts, fit, step, setZoom, spaceChanged, revealCard, setNotices, dragging, menuPoint, vp,
+         playArrivals, announce, peekText, hoverLine, motionDump } from "./canvas.js";
 import { mountSidebar, renderSidebar, focusSearch, bindRowKeys } from "./sidebar.js";
 import { mountInspector, renderInspector } from "./inspector.js";
 import { mountSetup, hookNotices, act as setupAct, setupDump } from "./setup.js";
 import { mountUpdates, updateNotices, updateDump, upd } from "./update.js";
 import { mountSettings, openSettings, settingsChanged, settingsOpen, prefsView, termSize, setTermSize, reloadPrefsInfo } from "./settings.js";
 import { mountTerms, renderTerms, openNode, openNew, togglePane, spaceChanged as termsSpaceChanged, termsDump, runTestActions,
-         moveTabs, mergeSpace, tabsIn, hasTab, applyTermFont, termFontDump, termMarks, testTabMenu } from "./terms.js";
+         moveTabs, mergeSpace, tabsIn, hasTab, applyTermFont, termFontDump, termMarks, testTabMenu, barText } from "./terms.js";
 import { mountMenus } from "./menu.js";
 import * as E from "./edits.js";
 
@@ -80,12 +82,32 @@ async function poll() {
     const { now: _, ...rest } = snap;
     const key = JSON.stringify(rest);
     const ticking = S.visibleLinks.some(l => flow(l)?.stage === "scheduled");
-    if (key !== lastSnap) { lastSnap = key; setSnapshot(snap); draw(); }
+    if (key !== lastSnap) {
+      lastSnap = key;
+      const fresh = setSnapshot(snap);
+      draw();
+      if (fresh.length) arrived(fresh);
+    }
     else if (ticking || Date.now() - lastRender > 30_000) draw();
   } catch (e) {
     failed = t("그래프를 읽지 못했어요: %@", String(e));
     draw();
   }
+}
+
+/** context just went into these links: the wave and the pin on the graph, "v3 arrived" over the terminal, one sentence
+ *  for a screen reader; redrawn when the wave reaches the pin and when the glow ends */
+const arrivalsSeen = [];
+function arrived(fresh) {
+  playArrivals(fresh);
+  const said = fresh.map(({ id, version }) => {
+    const l = S.links.find(x => x.id === id);
+    return l ? t("«%@» v%lld 가 «%@» 에 들어갔어요", title(l.src), version, title(l.dst)) : null;
+  }).filter(Boolean);
+  if (said.length) announce(said.join(" "));
+  for (const f of fresh) arrivalsSeen.push(`${f.id.split(">").map(x => x.slice(-4)).join(">")} v${f.version}`);
+  setTimeout(draw, MOTION.sweep * 1000 + 30);
+  setTimeout(draw, MOTION.life * 1000 + 60);
 }
 
 async function loadSessions() {
@@ -180,6 +202,7 @@ function openAddSheet(at) {
 
 async function start() {
   info = await invoke("env");
+  MOTION.slow = Number(info.test?.CTXGRAPH_SLOWMO) || 1;
   setLang(info.lang);
   document.documentElement.lang = LANG;
   fmtEnv.home = info.home ?? "";
@@ -210,6 +233,7 @@ async function start() {
   const actions = info.test?.CTXGRAPH_TEST_ACTIONS;
   mountTerms(document.getElementById("terms"), invoke, {
     space: goSpace, notice: showNotice, confirm: E.confirmBox, step: testStep, reveal: goNode,
+    selectEdge: id => { if (!S.links.some(l => l.id === id)) return; S.selection = { kind: "edge", id }; draw(); },
     sleepCheck: info.test?.CTXGRAPH_SLEEP_CHECK,
     // a new conversation's card comes first, linked from where it was started
     pending: async (id, cwd, linkTo, at) => { await E.addPendingNode(id, cwd, linkTo, at); if (linkTo) await E.link(linkTo, id, false); },
@@ -327,6 +351,19 @@ async function testStep(cmd, arg) {
     case "dialog": E.testDialog?.set(arg); E.testDialog?.ok(); return true;
     case "dialog!": E.testDialog?.el.close(); return true;
     case "select": { const id = findID(arg); S.selection = id ? { kind: "node", id } : null; draw(); return true; }
+    case "hover": { const l = S.links.find(x => x.src.startsWith(a[0]) && x.dst.startsWith(a[1])); return !!l && hoverLine(l.id); }
+    case "arrive": {   // arrive:<src>|<dst>|<version> — as if context had just gone in (preview and screen shots)
+      const l = S.links.find(x => x.src.startsWith(a[0]) && x.dst.startsWith(a[1]));
+      if (l) { draw(); arrived(simulateArrival(l.id, Number(a[2]) || 1)); }
+      return !!l;
+    }
+    case "arrival": {  // arrival:<ms> — wait until context goes in for real (a hook ran), at most that long
+      const n = arrivalsSeen.length, until = Date.now() + (Number(arg) || 20000);
+      while (arrivalsSeen.length === n && Date.now() < until) await new Promise(r => setTimeout(r, 100));
+      return arrivalsSeen.length > n;
+    }
+    case "look": looks[arg] = { peek: peekText(), bar: barText(), ...motionDump(), arrivals: [...arrivalsSeen],
+                                tags: [...document.querySelectorAll(".tag")].map(c => c.innerText) }; return true;
     case "selectedge": { const l = S.links.find(x => x.src.startsWith(a[0]) && x.dst.startsWith(a[1])); S.selection = l ? { kind: "edge", id: l.id } : null; draw(); return true; }
     case "fill": {   // fill:<selector>|<text> — type into a field (or choose in a list), then leave it
       const i = document.querySelector(a[0]);
@@ -397,6 +434,9 @@ function applyTestSwitches(env) {
   if (Object.keys(env).length) draw();
 }
 
+/** look:<name> — what the peek, the line over the terminal and the motion layers showed at that moment */
+const looks = {};
+
 /** what the window shows, as text + counts (CTXGRAPH_TEST_DUMP screen check) */
 // screen checks run in a hidden window: page errors go into the dump instead of vanishing
 const pageErrors = [];
@@ -424,6 +464,7 @@ function testDump() {
     prefs: prefsView(),
     termFont: termFontDump(),
     marks: termMarks(),
+    looks, arrivals: arrivalsSeen,
     graph: {
       space: spaceName(S.space),
       spaces: S.spaces.map(sp => ({ name: sp.name, cards: [...(S.placed.get(sp.id) ?? new Map())].map(([id, p]) => `${id.slice(-4)}@${p.x},${p.y}`) })),
