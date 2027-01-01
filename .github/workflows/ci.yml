@@ -469,8 +469,10 @@ jobs:
               ldd "$APP" | grep 'not found' && exit 1
               echo "PKGNAME=$PKGNAME" >> "$GITHUB_ENV" ;;
             appimage)
+              # an AppImage brings its libraries except the graphics ones tied to the GPU driver (libEGL, libGL,
+              # libgbm), which every desktop Linux has and a bare runner doesn't
               sudo apt-get update
-              sudo apt-get install -y xvfb
+              sudo apt-get install -y xvfb libegl1 libgl1 libgbm1
               APP=$(ls "$I"/CtxGraph_*.AppImage); chmod +x "$APP"
               (cd "$RUNNER_TEMP" && "$APP" --appimage-extract usr/bin/ctxgraph > /dev/null)   # to compare with the copy
               CLI="$RUNNER_TEMP/squashfs-root/usr/bin/ctxgraph"
