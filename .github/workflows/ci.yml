@@ -666,6 +666,9 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             # its own X server, not xvfb-run: the restarted app must still have a display after the first one quits
             Xvfb :99 -screen 0 1400x900x24 > /dev/null 2>&1 &
+            # wait until it accepts connections: an app started before that panics ("Failed to initialize GTK")
+            for i in $(seq 1 50); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.2; done
+            [ -S /tmp/.X11-unix/X99 ] || { echo "Xvfb did not start"; exit 1; }
             export DISPLAY=:99 WEBKIT_DISABLE_DMABUF_RENDERER=1
           fi
           # both runs get these steps: the first presses "Update and restart" and waits while it installs (the app
