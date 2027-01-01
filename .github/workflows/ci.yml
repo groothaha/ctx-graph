@@ -410,7 +410,8 @@ jobs:
           cd crates/ctxgraph-app
           npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles "$B" --config tauri.bundle.conf.json -- --locked
           mkdir -p "$RUNNER_TEMP/installers"
-          find target/release/bundle -type f \( -name '*-setup.exe' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} "$RUNNER_TEMP/installers/" \;
+          # only ours: the bundle folders also hold the linuxdeploy tools the AppImage was made with
+          find target/release/bundle -type f -name 'CtxGraph_*' \( -name '*-setup.exe' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} "$RUNNER_TEMP/installers/" \;
           ls -la "$RUNNER_TEMP/installers"
       - uses: actions/upload-artifact@v4
         with:
@@ -452,15 +453,16 @@ jobs:
           ls -la "$I"
           case "$KIND" in
             nsis)
-              MSYS_NO_PATHCONV=1 "$(ls "$I"/*-setup.exe)" /S   # Git Bash would turn /S into a drive path
+              MSYS_NO_PATHCONV=1 "$(ls "$I"/CtxGraph_*-setup.exe)" /S   # Git Bash would turn /S into a drive path
               DIR="$(cygpath -u "$LOCALAPPDATA")/CtxGraph"
               ls -la "$DIR"
               APP=$(ls "$DIR"/*.exe | grep -v -i -e '/uninstall.exe$' -e '/ctxgraph.exe$' | head -1)
               CLI="$DIR/ctxgraph.exe" ;;
             deb)
               sudo apt-get update
-              sudo apt-get install -y "$(ls "$I"/*.deb)" xvfb
-              PKGNAME=$(dpkg-deb -f "$(ls "$I"/*.deb)" Package)
+              DEB=$(ls "$I"/CtxGraph_*.deb)
+              sudo apt-get install -y "$DEB" xvfb
+              PKGNAME=$(dpkg-deb -f "$DEB" Package)
               dpkg -L "$PKGNAME" | grep /bin/
               APP=$(dpkg -L "$PKGNAME" | grep '/bin/' | grep -v '/ctxgraph$' | head -1)
               CLI=$(dpkg -L "$PKGNAME" | grep '/bin/ctxgraph$')
@@ -469,7 +471,7 @@ jobs:
             appimage)
               sudo apt-get update
               sudo apt-get install -y xvfb
-              APP=$(ls "$I"/*.AppImage); chmod +x "$APP"
+              APP=$(ls "$I"/CtxGraph_*.AppImage); chmod +x "$APP"
               (cd "$RUNNER_TEMP" && "$APP" --appimage-extract usr/bin/ctxgraph > /dev/null)   # to compare with the copy
               CLI="$RUNNER_TEMP/squashfs-root/usr/bin/ctxgraph"
               echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV" ;;   # unpacks to a temporary folder, removed on exit
