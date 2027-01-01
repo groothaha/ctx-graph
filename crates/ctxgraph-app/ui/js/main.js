@@ -88,12 +88,23 @@ async function poll() {
       const fresh = setSnapshot(snap);
       draw();
       if (fresh.length) arrived(fresh);
+      sayFailures();
     }
     else if (ticking || Date.now() - lastRender > 30_000) draw();
   } catch (e) {
     failed = t("그래프를 읽지 못했어요: %@", String(e));
     draw();
   }
+}
+
+/** a sender's summary just failed: say so to a screen reader too (the line turns red, the inspector says why).
+ *  Failures already there when the app starts are on screen, not news */
+let failing = null;
+function sayFailures() {
+  const now = new Set(S.allNodes.filter(n => n.summaryError != null && S.links.some(l => l.src === n.id)).map(n => n.id));
+  const fresh = failing ? [...now].filter(id => !failing.has(id)) : [];
+  failing = now;
+  if (fresh.length) announce(fresh.map(id => t("«%@» 요약을 만들지 못했어요 — 이유는 인스펙터에 있어요", title(id))).join(" "));
 }
 
 /** context just went into these links: the wave and the pin on the graph, "v3 arrived" over the terminal, one sentence
@@ -400,7 +411,17 @@ async function testStep(cmd, arg) {
                                 handles: [...document.querySelectorAll(".card .lh")].map(h => getComputedStyle(h).opacity),
                                 linkLabel: document.getElementById("link-label").hidden ? null : document.getElementById("link-label").innerText,
                                 inView: allInView(), pane: !document.getElementById("terms").hidden,
-                                newConv: document.querySelector('#sidebar [data-act="newconv"]')?.innerText ?? null }; return true;
+                                newConv: document.querySelector('#sidebar [data-act="newconv"]')?.innerText ?? null,
+                                // on-screen font size of each line tag and agent badge (10.5px times what the view scales it by)
+                                labels: [...document.querySelectorAll("#tags .tag, .agents .badge")]
+                                  .map(x => Math.round(10.5 * x.getBoundingClientRect().height / x.offsetHeight * 10) / 10),
+                                rows: [...document.querySelectorAll("#side-list [data-space], #side-list [data-session]")]
+                                  .map(r => `${r.tabIndex === 0 ? "*" : ""}${r.dataset.space != null ? `space:${r.dataset.space}` : r.dataset.session.slice(-4)}`),
+                                focused: (f => f?.dataset?.space ?? f?.dataset?.session?.slice(-4) ?? f?.tagName ?? null)(document.activeElement) };
+                              return true;
+    case "zoom": setZoom(Number(arg)); return true;
+    case "focus": document.querySelector(arg)?.focus(); return true;
+    case "keyat": document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: arg, bubbles: true })); return true;
     case "pane": togglePane(arg !== "off"); return true;
     case "linkdrag": case "linkdrop": return linkDrag(cmd, a);
     case "selectedge": { const l = S.links.find(x => x.src.startsWith(a[0]) && x.dst.startsWith(a[1])); S.selection = l ? { kind: "edge", id: l.id } : null; draw(); return true; }

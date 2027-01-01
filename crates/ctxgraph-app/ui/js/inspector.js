@@ -281,22 +281,24 @@ function previewHTML(n) {
 function showSheet(sid) {
   const d = previews.get(sid)?.data;
   if (!d?.text) return;
-  const sheet = document.createElement("div");
+  // a real modal dialog: focus stays inside, Esc closes it, the graph's shortcuts wait, focus goes back where it was
+  const opener = document.activeElement;
+  const sheet = document.createElement("dialog");
   sheet.id = "sheet";
-  sheet.innerHTML = `<div class="box" role="dialog" aria-modal="true">
-    <div class="head"><b>${esc(t("«%@» 다음 메시지에 들어갈 맥락", oneLine(title(sid), 30)))}</b>
+  sheet.setAttribute("aria-labelledby", "sheet-title");
+  sheet.innerHTML = `<div class="box">
+    <div class="head"><b id="sheet-title">${esc(t("«%@» 다음 메시지에 들어갈 맥락", oneLine(title(sid), 30)))}</b>
       <button class="btn" data-copy>${esc(t("복사"))}</button><button class="btn" data-close>${esc(t("닫기"))}</button></div>
-    <pre></pre>
+    <pre tabindex="0"></pre>
     <div class="foot">${esc(t("메시지를 보내면 Claude 에게 '추가 맥락'으로 같이 들어가요 (대화 화면에는 안 보여요). 미리보기는 아무것도 기록하지 않아요."))}</div></div>`;
   sheet.querySelector("pre").textContent = d.text;
-  const close = () => { sheet.remove(); document.removeEventListener("keydown", key); };
-  const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+  sheet.addEventListener("close", () => { sheet.remove(); opener?.focus?.({ preventScroll: true }); });
   sheet.addEventListener("click", e => {
-    if (e.target === sheet || e.target.closest("[data-close]")) close();
+    if (e.target === sheet || e.target.closest("[data-close]")) sheet.close();   // the dim area around the box is the dialog
     if (e.target.closest("[data-copy]")) navigator.clipboard?.writeText(d.text);
   });
-  document.addEventListener("keydown", key);
   document.body.appendChild(sheet);
+  sheet.showModal();
   sheet.querySelector("[data-close]").focus();
 }
 

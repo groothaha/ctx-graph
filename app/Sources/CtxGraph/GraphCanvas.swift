@@ -268,7 +268,7 @@ struct GraphCanvas: View {
             // 연결마다 양끝 핀과, 밀렸을 때만 이름표 (카드 위에 그려야 핀이 보인다)
             ForEach(store.ghostLinks) { l in
                 if let r = routes[l.id], let f = store.flow(l, fs) {
-                    FlowMarks(route: r, flow: f, help: "", arrival: fs.arrivals[l.id])
+                    FlowMarks(route: r, flow: f, help: "", arrival: fs.arrivals[l.id], labelScale: vp.labelScale)
                         .opacity(0.6)
                         .allowsHitTesting(false)
                 }
@@ -277,7 +277,7 @@ struct GraphCanvas: View {
                 if let r = routes[l.id], rewiring?.link != l, let f = store.flow(l, fs) {
                     FlowMarks(route: r, flow: f,
                               help: linkHelp(l) + "\n" + f.stageText(now: Date().timeIntervalSince1970),
-                              arrival: fs.arrivals[l.id])
+                              arrival: fs.arrivals[l.id], labelScale: vp.labelScale)
                         .onTapGesture { store.selection = .edge(l.id) }
                 }
             }
@@ -286,7 +286,7 @@ struct GraphCanvas: View {
             if store.showAgents {
                 ForEach(store.nodes) { n in
                     if let list = store.agents[n.id], !list.isEmpty {
-                        AgentStack(sessionID: n.id, list: list, card: Layout.frame(at: toView(pt(n))))
+                        AgentStack(sessionID: n.id, list: list, card: Layout.frame(at: toView(pt(n))), labelScale: vp.labelScale)
                     }
                 }
             }

@@ -120,6 +120,7 @@ export const EN = {
 "«%@» 를 목록에서 뺄까요?": "Remove «%@» from the list?",
 "«%@» 빼기": "Remove «%@»",
 "«%@» 에서 «%@» 의 맥락을 받아요. %@": "«%@» receives «%@»'s context. %@",
+"«%@» 요약을 만들지 못했어요 — 이유는 인스펙터에 있어요": "Couldn't summarize «%@». The inspector says why.",
 "«%@» 의 맥락을 받는 새 대화": "New conversation receiving «%@»'s context",
 "«%@» 의 맥락이 «%@» 에 들어가요": "«%@»'s context goes into «%@»",
 "«%@»가 아는 내용은 %@ 뒤처져 있어요": "What «%@» knows is %@ behind",

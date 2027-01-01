@@ -161,6 +161,9 @@ jobs:
           python crates/ctxgraph-app/tools/export_i18n.py
           git diff --exit-code -- crates/ctxgraph-app/ui/js/en.js
           python crates/ctxgraph-app/tools/check_i18n.py
+      - name: Colours keep their contrast
+        # lines and pins 3:1 on the canvas, small text 4.5:1, in both apps and both modes (and the same line colours)
+        run: python crates/ctxgraph-app/tools/check_contrast.py
       - name: Build
         run: |
           (cd crates/ctxgraph && cargo build --release --locked)
@@ -598,6 +601,39 @@ jobs:
           a = d3["looks"]["again"]
           assert a["hint"] is None and all(o == "1" for o in a["handles"]), (a["hint"], a["handles"])
           print("first run ok")
+          PY
+      - name: Labels stay readable and the list is one Tab stop
+        # the demo graph at 100% and at 30%: line tags and agent badges are 10.5px, and never under 9px on screen.
+        # The conversation list has one row in the Tab order; arrow keys move it
+        timeout-minutes: 5
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          APP="$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app$EXT"
+          CLI="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/ctxgraph$EXT"
+          D="$RUNNER_TEMP/a11y"
+          CTXGRAPH_BIN="$CLI" python tools/demo_graph.py "$D" --lang en
+          export HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" CTXGRAPH_LANG=en
+          RUN=()
+          if [ "$RUNNER_OS" = Linux ]; then RUN=(xvfb-run -a); export WEBKIT_DISABLE_DMABUF_RENDERER=1; fi
+          A="wait:4000;;zoom:1;;wait:800;;look:near;;zoom:0.3;;wait:1000;;look:far"
+          A="$A;;focus:#side-list [data-session];;keyat:ArrowDown;;wait:2500;;look:keys;;keyat:End;;wait:300;;look:end;;dump"
+          CTXGRAPH_TEST_DUMP="$D/d.json" CTXGRAPH_TEST_ACTIONS="$A" "${RUN[@]}" "$APP"
+          python - "$D" <<'PY'
+          import json, os, sys
+          d = json.load(open(os.path.join(sys.argv[1], "d.json"), encoding="utf-8"))
+          L = d["looks"]
+          print(json.dumps({k: {x: L[k][x] for x in ("labels", "rows", "focused")} for k in ("near", "far", "keys", "end")}, ensure_ascii=False, indent=1))
+          assert d["errors"] == [], d["errors"]
+          near, far, keys = L["near"], L["far"], L["keys"]
+          assert near["labels"] and all(abs(x - 10.5) < 0.3 for x in near["labels"]), near["labels"]
+          assert len(far["labels"]) == len(near["labels"]) and all(x >= 8.9 for x in far["labels"]), far["labels"]   # 9px floor
+          assert sum(r.startswith("*") for r in near["rows"]) == 1, near["rows"]                                     # one Tab stop
+          sessions = [r.lstrip("*") for r in keys["rows"] if not r.lstrip("*").startswith("space:")]
+          assert keys["focused"] == sessions[1], (keys["focused"], sessions)          # ↓ moved to the next, and a poll kept it there
+          assert sum(r.startswith("*") for r in keys["rows"]) == 1 and f"*{sessions[1]}" in keys["rows"], keys["rows"]
+          end = L["end"]
+          assert end["focused"] == sessions[-1] and end["rows"][-1] == f"*{sessions[-1]}", end                  # End = last row
+          print("labels and keys ok")
           PY
       - name: Same edits as the Mac app give the same rows
         # the Mac app (a test build) and this app run one sequence of edits on two copies of the demo graph

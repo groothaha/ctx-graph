@@ -456,7 +456,8 @@ export function confirmBox(head, body, ok) {
     <h2 id="ask-title">${esc(head)}</h2><p>${esc(body)}</p>
     <div class="acts"><button type="button" class="btn" value="cancel">${esc(t("취소"))}</button><button class="btn primary danger" value="ok">${esc(ok)}</button></div>
   </form>`;
-  return show(d, () => true, () => d.querySelector(".primary").focus()).then(v => v === true);
+  // Cancel has the focus: Enter or Space right after the question must not delete anything
+  return show(d, () => true, () => d.querySelector('[value="cancel"]').focus()).then(v => v === true);
 }
 
 function show(d, value, focus) {

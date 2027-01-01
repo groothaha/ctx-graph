@@ -34,6 +34,9 @@ final class CanvasViewport: ObservableObject {
     }
 
     func toWorld(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - pan.x) / zoom, y: (p.y - pan.y) / zoom) }
+    /// 선 이름표·에이전트 배지(10.5pt)가 화면에서 9pt 밑으로 줄지 않게 곱할 배율 (0.1 단위로 올림 — 확대할 때마다 다시 그리지 않게)
+    var labelScale: CGFloat { max(1, (9 / (10.5 * zoom) * 10).rounded(.up) / 10) }
+
     func toScreen(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * zoom + pan.x, y: p.y * zoom + pan.y) }
 
     func attach(_ store: GraphStore) { self.store = store }

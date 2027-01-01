@@ -73,6 +73,7 @@ EN = {
 "대화를 하나 더 놓아 보세요 — 왼쪽 목록에서 끌어 오거나 새 대화(%@)로 시작해요": "Add one more conversation: drag it in from the list, or start a new one (%@)",
 "카드의 ⊕ 를 다른 카드로 끌어 이어 보세요 — 그 카드에 보내는 메시지에 처음 카드의 맥락이 같이 들어가요": "Drag ⊕ from one card onto another: the first card's context then goes in with every message you send in the second",
 "이 안내 숨기기": "Hide this tip",
+"«%@» 요약을 만들지 못했어요 — 이유는 인스펙터에 있어요": "Couldn't summarize «%@». The inspector says why.",
 "«%@» → «%@» 연결을 끊었어요": "Unlinked «%@» → «%@»",
 "«%@» ⇄ «%@» 연결을 끊었어요": "Unlinked «%@» ⇄ «%@»",
 "«%@» 빼기": "Remove «%@»",

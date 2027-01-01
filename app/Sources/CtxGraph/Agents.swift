@@ -9,6 +9,7 @@ struct AgentStack: View {
     let sessionID: String
     let list: [AgentInfo]
     let card: CGRect                     // 부른 대화 카드 (판 안 좌표)
+    var labelScale: CGFloat = 1          // 배지·목록이 화면에서 9pt 밑으로 안 줄게
 
     static let width: CGFloat = 236
     static let badgeHeight: CGFloat = 20
@@ -67,6 +68,8 @@ struct AgentStack: View {
             }
         }
         .frame(width: Self.width, height: height, alignment: .topLeading)
+        // 배지와 펼친 목록을 한 덩어리로 키운다 (배지만 키우면 밑의 목록을 가린다)
+        .scaleEffect(labelScale, anchor: .topLeading)
         .position(x: card.minX + 10 + Self.width / 2, y: card.maxY + 6 + height / 2)
     }
 

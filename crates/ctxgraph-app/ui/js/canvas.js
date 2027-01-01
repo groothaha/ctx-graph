@@ -160,7 +160,14 @@ export function revealCard(id) {
 const toWorld = p => ({ x: (p.x - vp.pan.x) / vp.zoom, y: (p.y - vp.pan.y) / vp.zoom });
 
 let lastView = "";
+/** line tags and agent badges are 10.5px in the graph: scaled by this they stay ≥ 9px on screen at any zoom
+    (rounded up to 0.1, so zooming doesn't redraw every frame) */
+export const labelScale = () => Math.max(1, Math.ceil(9 / (10.5 * vp.zoom) * 10) / 10);
+let lastScale = 1;
+
 function applyView() {
+  const k = labelScale();
+  if (k !== lastScale) { lastScale = k; el.world.style.setProperty("--tk", String(k)); redrawSoon(); }   // tags re-pick short/long
   const tf = `translate(${vp.pan.x}px, ${vp.pan.y}px) scale(${vp.zoom})`;
   // moving or zooming the view closes the peek (the pointer is no longer on that line); compared with what was set, since
   // the style reads back normalized
@@ -681,7 +688,7 @@ export function render() {
     pins += `<g${op}>${pin(r.start, true, st.color)}${pin(r.end, a ? !waiting : f.done, a ? "var(--flow)" : st.color)}</g>`;
     if (!f.done) {
       const lab = r.label, full = f.short(at);
-      const text = badgeWidth(full) * 1.05 <= lab.room - 24 ? full : f.tiny(at);
+      const text = badgeWidth(full) * 1.05 * labelScale() <= lab.room - 24 ? full : f.tiny(at);
       // no title tooltip: hovering the line (or focusing this tag) opens the peek, which says more
       const help = ghost ? "" : `${t("«%@» → «%@»: 맥락이 화살표 방향으로 들어가요", title(l.src), title(l.dst))}. ${f.stageText(at)}`;
       tags += `<div class="tag ${f.tagClass}" data-edge="${esc(l.id)}"${ghost ? "" : ' tabindex="0" role="button"'} style="left:${lab.at.x}px;top:${lab.at.y}px;` +

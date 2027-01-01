@@ -123,6 +123,10 @@ Settings → Claude Code → *Show experimental features*:
 | ⇧⌘N | new workspace |
 | ⌘, | settings |
 
+In the Windows and Linux app, the conversation list is one Tab stop: ↑ / ↓ move through it, Home / End jump to the first or last row, and Return shows that conversation in the graph (or adds it) or switches to that workspace. Show text opens as a dialog: Esc closes it and the focus goes back where it was. When you're asked before something is deleted, Cancel has the focus, so pressing Return by accident deletes nothing. A screen reader hears when a sender's summary fails.
+
+Line tags and agent badges don't shrink below 9 pt when you zoom out, so you can still read them at 30%.
+
 ## Where things live
 
 | Path | What |

@@ -8,6 +8,9 @@ import { addNode, addNodesToSpace, spaceMenu, rowMenu, createSpaceAsk } from "./
 import { dropAt, dropEnd } from "./canvas.js";
 
 let el = {}, query = "", actions = {}, press = null, dragged = false;
+// the list is one Tab stop: this row has tabindex 0, arrow keys move it (survives the 2 s redraw)
+let roving = null, lastHTML = null;
+const rowKey = r => r.dataset.space != null ? `space:${r.dataset.space}` : `session:${r.dataset.session}`;
 const isMac = navigator.platform.startsWith("Mac");
 
 export function mountSidebar(root, on) {
@@ -136,12 +139,40 @@ export function renderSidebar(scanning = false) {
   if (!S.sessions.length) {
     h += `<div class="side-empty">${esc(scanning ? t("대화 기록 읽는 중…") : t("대화 기록이 없어요"))}</div>`;
   }
+  if (h === lastHTML) return;   // the 2 s poll: nothing changed, keep the DOM (and the focus) as it is
+  lastHTML = h;
+  // a rewrite drops the focused row: put the focus back on its new copy (browsers differ on whether that fires focusout)
+  const a = document.activeElement, was = el.list.contains(a) ? a.closest("[data-space], [data-session]") : null;
   el.list.innerHTML = h;
   el.list.scrollTop = keep;
+  rove();
+  if (was) listRows().find(r => rowKey(r) === rowKey(was))?.focus({ preventScroll: true });
+}
+
+const listRows = () => [...el.list.querySelectorAll("[data-space], [data-session]")];
+function rove() {
+  const rows = listRows();
+  const cur = rows.find(r => rowKey(r) === roving) ?? rows.find(r => r.classList.contains("current")) ?? rows[0];
+  for (const r of rows) r.tabIndex = r === cur ? 0 : -1;
 }
 
 export function bindRowKeys() {
+  el.list.addEventListener("focusin", e => {
+    const r = e.target.closest?.("[data-space], [data-session]");
+    if (r && rowKey(r) !== roving) { roving = rowKey(r); rove(); }
+  });
   el.list.addEventListener("keydown", e => {
+    const move = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity }[e.key];
+    if (move !== undefined && !e.target.closest("input") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const rows = listRows(), i = rows.indexOf(e.target.closest("[data-space], [data-session]"));
+      if (i < 0 || !rows.length) return;
+      e.preventDefault();
+      const to = rows[Math.max(0, Math.min(rows.length - 1, Number.isFinite(move) ? i + move : move < 0 ? 0 : rows.length - 1))];
+      roving = rowKey(to);
+      rove();
+      to.focus();
+      return;
+    }
     if (e.key !== "Enter" && e.key !== " ") return;
     if (e.target.closest("input")) return;
     e.preventDefault();

@@ -336,6 +336,7 @@ struct FlowMarks: View {
     let flow: Flow
     let help: String
     var arrival: FlowStatus.Arrival? = nil   // 방금 맥락이 들어갔으면
+    var labelScale: CGFloat = 1              // 멀리서 봐도 이름표가 9pt 밑으로 안 줄게 (CanvasViewport.labelScale)
 
     var body: some View {
         if let a = arrival, !Motion.reduced {
@@ -378,7 +379,7 @@ struct FlowMarks: View {
             let label = route.label
             let full = flow.stageText(now: now, short: true)
             let color = Trace.tagColor(flow)
-            Text(Flow.badgeWidth(full) * 1.05 <= label.room - 24 ? full : flow.tiny(now: now))
+            Text(Flow.badgeWidth(full) * 1.05 * labelScale <= label.room - 24 ? full : flow.tiny(now: now))
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                 .monospacedDigit()
                 .lineLimit(1)
@@ -388,6 +389,7 @@ struct FlowMarks: View {
                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Ink.basin))
                 .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(color.opacity(0.35), lineWidth: 1))
                 .fixedSize()
+                .scaleEffect(labelScale)
                 .help(help)
                 .position(label.at)
         }
