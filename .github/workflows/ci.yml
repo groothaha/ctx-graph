@@ -107,7 +107,10 @@ jobs:
               # crt-static: no import of the Visual C++ runtime
               ! grep -a -q -i -E 'vcruntime140|api-ms-win-crt-' "$F" ;;
           esac
-          echo "CTXGRAPH_BIN=$F" >> "$GITHUB_ENV"
+          # tested as a program named ctxgraph, as everyone runs it (the app knows its hooks by `ctxgraph … hook`)
+          EXE=; [ "$RUNNER_OS" = Windows ] && EXE=.exe
+          mkdir -p "$RUNNER_TEMP/bin" && cp "$F" "$RUNNER_TEMP/bin/ctxgraph$EXE"
+          echo "CTXGRAPH_BIN=$RUNNER_TEMP/bin/ctxgraph$EXE" >> "$GITHUB_ENV"
       - name: Tests (the backend suite, against this binary)
         run: cd tests && python -m unittest discover -s . -t . -v
       - uses: actions/upload-artifact@v4
