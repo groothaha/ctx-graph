@@ -412,7 +412,8 @@ jobs:
           # updates in these builds: a throwaway key made here, and a server on this machine (the update job's) —
           # releases sign with the project's key and look at GitHub (tauri.conf.json); CI never has that key
           $TAURI signer generate -w "$RUNNER_TEMP/test.key" -p test --ci > /dev/null
-          printf '{"plugins":{"updater":{"pubkey":"%s","endpoints":["http://127.0.0.1:8765/latest.json"],"dangerousInsecureTransportProtocol":true}}}' \
+          # {{current_version}}: each check shows in the update job's server log with the version that made it
+          printf '{"plugins":{"updater":{"pubkey":"%s","endpoints":["http://127.0.0.1:8765/latest.json?from={{current_version}}"],"dangerousInsecureTransportProtocol":true}}}' \
             "$(cat "$RUNNER_TEMP/test.key.pub")" > "$RUNNER_TEMP/test-updater.json"
           export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/test.key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=test
           $TAURI build --ci --bundles "$B" --config tauri.bundle.conf.json --config "$RUNNER_TEMP/test-updater.json" -- --locked
@@ -591,27 +592,39 @@ jobs:
                     open(os.path.join(U, "latest.json"), "w"))
           print("offering", os.path.basename(f), "as", target)
           PY
-          python -m http.server 8765 --bind 127.0.0.1 --directory "$U" > "$RUNNER_TEMP/http.log" 2>&1 &
+          python -u -m http.server 8765 --bind 127.0.0.1 --directory "$U" > "$RUNNER_TEMP/http.log" 2>&1 &
           if [ "$RUNNER_OS" = Linux ]; then
             # its own X server, not xvfb-run: the restarted app must still have a display after the first one quits
             Xvfb :99 -screen 0 1400x900x24 > /dev/null 2>&1 &
             export DISPLAY=:99 WEBKIT_DISABLE_DMABUF_RENDERER=1
           fi
           # both runs get these steps: the first presses "Update and restart" and waits while it installs (the app
-          # restarts); the restarted one finds nothing newer, so it presses nothing and writes the dump
+          # restarts); the restarted one finds nothing newer, so it presses nothing and writes the dump. On Windows the
+          # installer starts the new version through the desktop shell, without this environment: no steps, no dump —
+          # there the proof is the new version's own update check in the server log (?from=9.9.9)
           export HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" \
                  CTXGRAPH_LANG=en CTXGRAPH_TEST_DUMP="$D/update.json" \
                  CTXGRAPH_TEST_ACTIONS='wait:14000;;press:#notices [data-act="update-install"];;wait:1500;;update:wait;;dump'
           "$APP" &
-          for i in $(seq 1 240); do [ -s "$D/update.json" ] && break; sleep 2; done
-          cat "$RUNNER_TEMP/http.log" || true
-          python - "$D/update.json" <<'PY'
+          for i in $(seq 1 240); do
+            grep -q 'GET /latest.json?from=9.9.9 ' "$RUNNER_TEMP/http.log" && { [ "$KIND" = nsis ] || [ -s "$D/update.json" ]; } && break
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/http.log"
+          grep -q 'GET /CtxGraph_9.9.9' "$RUNNER_TEMP/http.log"                 # the old app downloaded the update
+          grep -q 'GET /latest.json?from=9.9.9 ' "$RUNNER_TEMP/http.log"        # and the app running afterwards is 9.9.9
+          if [ "$KIND" = nsis ]; then
+            MSYS_NO_PATHCONV=1 tasklist /FI "IMAGENAME eq ctxgraph-app.exe" | grep -i ctxgraph-app.exe   # still running
+            MSYS_NO_PATHCONV=1 taskkill /IM ctxgraph-app.exe /F || true
+          else
+            python - "$D/update.json" <<'PY'
           import json, sys
           d = json.load(open(sys.argv[1], encoding="utf-8"))
           print("update", d["update"], "notices", d["notices"], "errors", d["errors"])
           assert d["errors"] == [], d["errors"]
           assert d["update"]["version"] == "9.9.9", d["update"]   # the restarted app is the new version
           PY
+          fi
 
   app:
     # 기본 Xcode(macos-15) 와 가장 새 Xcode(macos-26) 둘 다로 빌드 — 새 SDK·Swift 에서 깨지는 걸 먼저 알게
