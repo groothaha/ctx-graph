@@ -61,6 +61,14 @@ EN = {
 "v%lld 갱신 중…": "Updating v%lld…",
 "v%lld 대기": "v%lld waiting",
 "일시 정지": "Paused",
+"«%@» 를 그래프에서 뺐어요": "Removed «%@» from the graph",
+" · 연결 %lld개": " · %lld links",
+"되돌리기": "Undo",
+"되돌렸어요": "Restored",
+"«%@» → «%@» 연결을 끊었어요": "Unlinked «%@» → «%@»",
+"«%@» ⇄ «%@» 연결을 끊었어요": "Unlinked «%@» ⇄ «%@»",
+"«%@» 빼기": "Remove «%@»",
+"연결 끊기": "Unlink",
 "멈춤: 훅 꺼짐": "paused: hooks off",
 "멈춤: 훅을 고쳐야 해요": "paused: fix hooks",
 "훅이 예전 위치를 가리켜 멈췄어요 — 고치면 다시 흘러요": "Paused: the hooks point to an old location. Fix them and context flows again",
@@ -544,6 +552,7 @@ EXPLICIT = {
 # 영어 단수/복수 (Localizable.stringsdict): 키 → (one, other)
 PLURALS = {
     "%lld턴": ("%lld turn", "%lld turns"),
+    " · 연결 %lld개": (" · %lld link", " · %lld links"),
     "%@ · %lld턴": ("%@ · %lld turn", "%@ · %lld turns"),
     "대화 %lld개": ("%lld conversation", "%lld conversations"),
     "대화 %lld개 — 놓으면 추가": ("%lld conversation — drop to add", "%lld conversations — drop to add"),

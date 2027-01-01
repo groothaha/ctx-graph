@@ -209,6 +209,7 @@ struct CtxGraphApp: App {
 struct ContentView: View {
     @EnvironmentObject var store: GraphStore
     @EnvironmentObject var terms: TerminalManager
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         NavigationSplitView {
@@ -243,14 +244,19 @@ struct ContentView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let notice = store.notice {
+            if let u = store.undoNotice {
+                NoticeBar(text: u, seconds: 10, undo: { store.undoLast() }) { store.undoNotice = nil }
+                    .padding(.bottom, 14)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let notice = store.notice {
                 NoticeBar(text: notice) { store.notice = nil }
                     .padding(.bottom, 14)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.easeOut(duration: 0.18), value: store.notice)
-        .onAppear { store.start() }
+        .animation(.easeOut(duration: 0.18), value: store.undoNotice)
+        .onAppear { store.start(); store.undoManager = undoManager }
         .task {
             // 화면 점검용: CTXGRAPH_OPEN_SETTINGS=1 이면 시작할 때 설정 창
             if ProcessInfo.processInfo.environment["CTXGRAPH_OPEN_SETTINGS"] != nil {
@@ -306,11 +312,17 @@ struct GraphPane: View {
 
 struct NoticeBar: View {
     let text: String
+    var seconds: Double = 5
+    /// 뺀 것을 되돌리는 버튼 (있을 때만)
+    var undo: (() -> Void)? = nil
     let dismiss: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             Text(text).font(.system(size: 12)).lineLimit(2)
+            if let undo {
+                Button("되돌리기", action: undo).controlSize(.small)
+            }
             Button(action: dismiss) { Image(systemName: "xmark") }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
@@ -321,7 +333,7 @@ struct NoticeBar: View {
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor)))
         .task(id: text) {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             dismiss()
         }
     }

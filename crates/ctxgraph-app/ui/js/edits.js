@@ -274,16 +274,42 @@ export async function moveCard(id, p) {
   await run([{ op: "node.position", id, space: S.space, x: c.x, y: c.y }]);
 }
 
-/** out of the graph — or only out of this workspace when it is in others too */
+/** out of the graph — or only out of this workspace when it is in others too. Either can be undone */
 export async function removeNode(id) {
   const others = (node(id)?.spaces ?? []).filter(s => s !== S.space);
+  const name = oneLine(title(id), 30);
   if (S.selection?.kind === "node" && S.selection.id === id) S.selection = null;
   if (isHere(id) && others.length) {
-    await run([{ op: "node.unplace", id, space: S.space }]);
-    on.notice?.(t("이 공간에서만 뺐어요 — %@ 공간에는 그대로 있어요", others.map(s => `«${spaceName(s)}»`).join(", ")));
+    const out = await run([{ op: "snapshot", what: "placement", id, space: S.space }, { op: "node.unplace", id, space: S.space }]);
+    removed(out?.[0], t("이 공간에서만 뺐어요 — %@ 공간에는 그대로 있어요", others.map(s => `«${spaceName(s)}»`).join(", ")));
     return;
   }
-  await run([{ op: "node.remove", id }]);
+  const out = await run([{ op: "snapshot", what: "node", id }, { op: "node.remove", id }]);
+  const links = out?.[0]?.links?.length ?? 0;
+  removed(out?.[0], t("«%@» 를 그래프에서 뺐어요", name) + (links ? t(" · 연결 %lld개", links) : ""));
+}
+
+// ── undo for removals (the Mac app: GraphStore.removed / undoRemoval, Edit ▸ Undo) ──
+
+const UNDO = { keep: 20, notice: 10_000 };
+const undos = [];
+
+/** a removal happened: rows = what it deleted (the batch's snapshot). The notice offers Undo for a while;
+ *  ⌘Z / Ctrl+Z works after that too, back through the last UNDO.keep removals */
+function removed(rows, text) {
+  if (!rows) return;
+  undos.push({ rows });
+  if (undos.length > UNDO.keep) undos.shift();
+  on.notice?.({ text, act: "undo", label: t("되돌리기"), info: true }, UNDO.notice);   // news, not a problem
+}
+
+export const canUndo = () => undos.length > 0;
+
+export async function undo() {
+  const u = undos.pop();
+  if (!u) return false;
+  if (await run([{ op: "restore", rows: u.rows }])) on.notice?.({ text: t("되돌렸어요"), info: true });
+  return true;
 }
 
 export function deleteSelection() {
@@ -321,11 +347,17 @@ export async function setDirection(from, to, dir) {
 }
 
 export const setLinked = (src, dst, yes) => (yes ? link(src, dst, false) : unlink(src, dst));
-export const unlink = (src, dst) => run([{ op: "unlink", src, dst }]);
+export async function unlink(src, dst) {
+  const out = await run([{ op: "snapshot", what: "links", pairs: [[src, dst]] }, { op: "unlink", src, dst }]);
+  if (out?.[0]?.links?.length) removed(out[0], t("«%@» → «%@» 연결을 끊었어요", oneLine(title(src), 20), oneLine(title(dst), 20)));
+}
 export async function unlinkPair(a, b) {
   const p = pair(a, b);
   if (p && S.selection?.kind === "edge" && [`${a}>${b}`, `${b}>${a}`].includes(S.selection.id)) S.selection = null;
-  await run([{ op: "unlink.pair", a, b }]);
+  const out = await run([{ op: "snapshot", what: "links", pairs: [[a, b], [b, a]] }, { op: "unlink.pair", a, b }]);
+  const n = out?.[0]?.links?.length ?? 0;
+  if (n) removed(out[0], t(n > 1 ? "«%@» ⇄ «%@» 연결을 끊었어요" : "«%@» → «%@» 연결을 끊었어요",
+    ...(n === 1 && out[0].links[0].src === b ? [b, a] : [a, b]).map(x => oneLine(title(x), 20))));
 }
 
 /** a card that sends context needs a summary; a new conversation gets one after its first turn (Stop hook) */

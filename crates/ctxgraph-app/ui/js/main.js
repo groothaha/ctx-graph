@@ -67,10 +67,11 @@ function draw() {
   settingsChanged();
 }
 
-function showNotice(text) {
+/** text, or {text, act, label} with a button (undo); gone after ms */
+function showNotice(text, ms = 6000) {
   notice = text;
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => { notice = null; draw(); }, 6000);
+  noticeTimer = setTimeout(() => { notice = null; draw(); }, ms);
   draw();
 }
 
@@ -220,6 +221,7 @@ async function start() {
   // buttons in the start guide and in notices
   document.getElementById("graph").addEventListener("click", e => {
     const b = e.target.closest("#empty [data-act], #notices [data-act]");
+    if (b?.dataset.act === "undo") { notice = null; E.undo(); return; }
     if (b && !b.disabled) setupAct(b);
   });
   bindRowKeys();
@@ -257,6 +259,10 @@ async function start() {
     if (mod && e.key === "Enter" && S.selection?.kind === "node") { e.preventDefault(); openInTerminal(S.selection.id); return; }
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") { e.preventDefault(); newConversation(); return; }
     if (mod && e.shiftKey && !e.altKey && e.key.toLowerCase() === "n") { e.preventDefault(); E.createSpaceAsk(); return; }
+    // undo the last removal (not while typing: fields and the terminal keep their own ⌘Z / Ctrl+Z)
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && !typing && E.canUndo()) {
+      e.preventDefault(); notice = null; E.undo(); return;
+    }
     // delete the selected card or arrow: ⌘⌫ on a Mac (Graph menu), Delete elsewhere
     if (!typing && S.selection && ((isMac && e.metaKey && e.key === "Backspace") || (!isMac && e.key === "Delete"))) {
       e.preventDefault(); E.deleteSelection(); return;
@@ -339,6 +345,7 @@ async function testStep(cmd, arg) {
     case "alsoshow": return E.setShown(findID(a[0]), spaceID(a[1]), true);
     case "unplace": return E.setShown(findID(a[0]), spaceID(a[1]), false);
     case "removenode": return E.removeNode(findID(arg));
+    case "undo": return E.undo();
     case "link": return E.link(findID(a[0]), findID(a[1]));
     case "unlink": return E.unlink(findID(a[0]), findID(a[1]));
     case "dir": return E.setDirection(findID(a[0]), findID(a[1]), a[2]);

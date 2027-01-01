@@ -47,6 +47,21 @@ fn apply(con: &rusqlite::Connection, op: &Value) -> Result<Value, String> {
         "node.place" => e(edit::place(con, s(op, "id")?, s(op, "to")?, f(op, "x")?, f(op, "y")?, opt(op, "from"))),
         "node.unplace" => e(edit::unplace(con, s(op, "id")?, s(op, "space")?)),
         "node.remove" => e(edit::remove_node(con, s(op, "id")?)),
+        // undo for removals: the rows a removal will delete (same batch, before it), and putting them back
+        "snapshot" => {
+            let pairs: Vec<(String, String)> = op
+                .get("pairs")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), p.get(1)?.as_str()?.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            edit::snapshot(con, s(op, "what")?, opt(op, "id").unwrap_or(""), opt(op, "space").unwrap_or(""), &pairs)
+                .map_err(|e| e.to_string())
+        }
+        "restore" => e(edit::restore(con, op.get("rows").unwrap_or(&Value::Null))),
         "link" => e(edit::link(con, s(op, "src")?, s(op, "dst")?)),
         "unlink" => e(edit::unlink(con, s(op, "src")?, s(op, "dst")?)),
         "unlink.pair" => e(edit::unlink_pair(con, s(op, "a")?, s(op, "b")?)),

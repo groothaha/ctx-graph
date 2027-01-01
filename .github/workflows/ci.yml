@@ -494,6 +494,59 @@ jobs:
           assert "Backend API" in ctx, ctx[:400]
           print("ok")
           PY
+      - name: Removing a card or an arrow can be undone
+        # the demo graph in English: Delete (⌘⌫ on a Mac) removes Backend API from the graph, the notice's Undo puts it
+        # back; then an arrow goes the same way and Ctrl+Z (⌘Z) brings it back. Every row of the five tables a removal
+        # touches must be exactly as a run without edits left them (summaries, delivery records, places, folders)
+        timeout-minutes: 5
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          APP="$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app$EXT"
+          CLI="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/ctxgraph$EXT"
+          D="$RUNNER_TEMP/undo"
+          CTXGRAPH_BIN="$CLI" python tools/demo_graph.py "$D" --lang en
+          export HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" CTXGRAPH_LANG=en
+          RUN=()
+          if [ "$RUNNER_OS" = Linux ]; then RUN=(xvfb-run -a); export WEBKIT_DISABLE_DMABUF_RENDERER=1; fi
+          I=d0a1b2c3-0000-4000-8000-00000000000
+          DEL=Delete; Z=ctrl+z
+          if [ "$RUNNER_OS" = macOS ]; then DEL=meta+Backspace; Z=meta+z; fi
+          rows() { python - "$D" "$1" <<'PY'
+          import json, sqlite3, sys
+          con = sqlite3.connect(sys.argv[1] + "/data/graph.sqlite")
+          out = {t: sorted(map(list, con.execute(f"SELECT * FROM {t}")), key=repr)
+                 for t in ("nodes", "placements", "links", "node_places", "injections")}
+          json.dump(out, open(sys.argv[2], "w"))
+          PY
+          }
+          # run 1 changes nothing (whatever the app writes when it starts is in "before" too); run 2 removes and undoes
+          CTXGRAPH_TEST_DUMP="$D/d1.json" CTXGRAPH_TEST_ACTIONS="wait:4000;;dump" "${RUN[@]}" "$APP"
+          rows "$D/before.json"
+          A="wait:4000;;select:${I}1;;key:$DEL;;wait:800;;look:removed;;press:#notices [data-act=\"undo\"];;wait:1500;;look:undone"
+          A="$A;;selectedge:${I}2|${I}3;;key:$DEL;;wait:800;;look:unlinked;;key:$Z;;wait:1500;;look:relinked;;dump"
+          CTXGRAPH_TEST_DUMP="$D/d2.json" CTXGRAPH_TEST_ACTIONS="$A" "${RUN[@]}" "$APP"
+          rows "$D/after.json"
+          python - "$D" <<'PY'
+          import json, os, sys
+          D = sys.argv[1]
+          d = json.load(open(os.path.join(D, "d2.json"), encoding="utf-8"))
+          L = d["looks"]
+          print(json.dumps({k: {"stages": v["stages"], "notices": v["notices"]} for k, v in L.items()}, ensure_ascii=False, indent=1))
+          assert d["errors"] == [], d["errors"]
+          r, u = L["removed"], L["undone"]
+          assert "0001>0003" not in r["stages"], r["stages"]                                    # gone from the graph
+          assert any("Removed «Backend API» from the graph · 1 link" in n and "Undo" in n for n in r["notices"]), r["notices"]
+          assert "0001>0003" in u["stages"], u["stages"]                                        # and back
+          x, y = L["unlinked"], L["relinked"]
+          assert "0002>0003" not in x["stages"], x["stages"]
+          assert any("Unlinked «Design review» → «Frontend»" in n for n in x["notices"]), x["notices"]
+          assert "0002>0003" in y["stages"], y["stages"]
+          before = json.load(open(os.path.join(D, "before.json")))
+          after = json.load(open(os.path.join(D, "after.json")))
+          for t in before:
+              assert before[t] == after[t], (t, before[t], after[t])                             # exactly as they were
+          print("rows:", {t: len(v) for t, v in after.items()}, "ok")
+          PY
       - name: Same edits as the Mac app give the same rows
         # the Mac app (a test build) and this app run one sequence of edits on two copies of the demo graph
         if: runner.os == 'macOS'

@@ -19,6 +19,21 @@ final class SQLiteDB {
             sqlite3_column_type(st, i) == SQLITE_NULL ? nil : sqlite3_column_double(st, i)
         }
         func int(_ i: Int32) -> Int { Int(sqlite3_column_int64(st, i)) }
+        /// 행 통째로 (열 이름 → 값): 되돌리기용 스냅숏
+        var all: [String: Any?] {
+            var m: [String: Any?] = [:]
+            for i in 0..<sqlite3_column_count(st) {
+                let name = String(cString: sqlite3_column_name(st, i))
+                switch sqlite3_column_type(st, i) {
+                case SQLITE_INTEGER: m[name] = int(i)
+                case SQLITE_FLOAT: m[name] = double(i)
+                case SQLITE_TEXT: m[name] = text(i)
+                case SQLITE_NULL: m[name] = .some(nil)
+                default: break   // 이 표들에는 BLOB 이 없다
+                }
+            }
+            return m
+        }
     }
 
     enum Failure: Error, LocalizedError {

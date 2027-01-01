@@ -30,6 +30,7 @@ STEPS = [
     f"dir:{I}1|{I}3|both", f"unlink:{I}2|{I}3", f"label:{I}3|프론트 화면", f"position:{I}4|900|650",
     f"addat:{I}1|700|300", "renamespace:문서|문서 작업", "movespace:문서 작업|-1",
     f"pending:{NEW}|@ROOT@/home/shop/web|{I}3", f"unplace:{I}1|실험", f"removenode:{I}4",
+    f"removenode:{I}5", "undo", f"unlink:{I}1|{I}3", "undo",   # both come back as they were
     f"addto:{I}6|기본", f"addat:{I}7|330|190", "delspace:실험", f"dir:{I}5|{I}6|backward",
     "newspace:", f"alsoshow:{I}3|공간 3", f"movenode:{I}3|문서 작업", f"label:{I}3|", f"label:{I}1|API 설계",
     "space:문서 작업",

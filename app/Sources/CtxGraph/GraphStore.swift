@@ -28,6 +28,16 @@ final class GraphStore: ObservableObject {
     @Published private(set) var launching: Set<String> = []
     @Published var selection: Selection?
     @Published var notice: String?
+    /// 방금 뺀 것: 되돌리기 버튼이 붙은 알림 (10초)
+    @Published var undoNotice: String?
+    /// 창의 실행 취소 관리자 (편집 ▸ 실행 취소). ContentView 가 넣어 준다
+    weak var undoManager: UndoManager?
+    private var undos: [Removal] = []
+    /// 뺀 것 하나: 지운 행들, 그리고 실행 취소 관리자에 올린 항목의 표 (그 항목만 골라 지울 수 있게)
+    private final class Removal {
+        let rows: [String: [[String: Any?]]]
+        init(_ rows: [String: [[String: Any?]]]) { self.rows = rows }
+    }
     /// Claude Code 훅 설치 상태 (ctxgraph.py hooks-status)
     @Published private(set) var hooks: HookStatus?
     @Published private(set) var hookBusy = false
@@ -1037,16 +1047,23 @@ final class GraphStore: ObservableObject {
         return "p:" + sc.map(\.id).sorted().map(String.init).joined(separator: ",")
     }
 
-    /// 그래프에서 빼기. 다른 공간에도 놓여 있으면 지금 공간에서만 뺀다 (연결·요약은 그대로).
+    /// 그래프에서 빼기. 다른 공간에도 놓여 있으면 지금 공간에서만 뺀다 (연결·요약은 그대로). 둘 다 되돌릴 수 있다.
     func removeNode(_ id: String) {
         let others = alsoIn(id)
+        let name = Fmt.oneLine(title(id), 30)
         if isHere(id), !others.isEmpty {
+            let snap = snapshot(["placements": ("session_id=? AND space=?", [id, space])])
             db?.query("DELETE FROM placements WHERE session_id=? AND space=?", [id, space])
             if selection == .node(id) { selection = nil }
             reloadGraph()
-            notice = String(localized: "이 공간에서만 뺐어요 — \(others.map { "«\($0)»" }.joined(separator: ", ")) 공간에는 그대로 있어요")
+            removed(snap, String(localized: "이 공간에서만 뺐어요 — \(others.map { "«\($0)»" }.joined(separator: ", ")) 공간에는 그대로 있어요"),
+                    action: String(localized: "«\(name)» 빼기"))
             return
         }
+        let snap = snapshot(["nodes": ("session_id=?", [id]), "placements": ("session_id=?", [id]),
+                             "links": ("src=? OR dst=?", [id, id]), "node_places": ("session_id=?", [id]),
+                             "injections": ("target=? OR source=?", [id, id])])
+        let links = snap["links"]?.count ?? 0
         db?.query("DELETE FROM placements WHERE session_id=?", [id])
         db?.query("DELETE FROM links WHERE src=? OR dst=?", [id, id])
         db?.query("DELETE FROM node_places WHERE session_id=?", [id])
@@ -1054,6 +1071,8 @@ final class GraphStore: ObservableObject {
         db?.query("DELETE FROM nodes WHERE session_id=?", [id])
         if selection == .node(id) { selection = nil }
         reloadGraph()
+        removed(snap, String(localized: "«\(name)» 를 그래프에서 뺐어요") + (links > 0 ? String(localized: " · 연결 \(links)개") : ""),
+                action: String(localized: "«\(name)» 빼기"))
     }
 
     /// src → dst: src 의 맥락을 dst 에 넣는다. 반대 방향이 이미 있으면 양방향이 된다.
@@ -1098,14 +1117,91 @@ final class GraphStore: ObservableObject {
     }
 
     func unlink(_ src: String, _ dst: String) {
+        let snap = snapshot(["links": ("src=? AND dst=?", [src, dst])])
         db?.query("DELETE FROM links WHERE src=? AND dst=?", [src, dst])
         reloadGraph()
+        if snap["links"]?.isEmpty == false {
+            removed(snap, String(localized: "«\(Fmt.oneLine(title(src), 20))» → «\(Fmt.oneLine(title(dst), 20))» 연결을 끊었어요"),
+                    action: String(localized: "연결 끊기"))
+        }
     }
 
     func unlink(_ p: EdgePair) {
+        let snap = snapshot(["links": ("(src=? AND dst=?) OR (src=? AND dst=?)", [p.a, p.b, p.b, p.a])])
         db?.query("DELETE FROM links WHERE (src=? AND dst=?) OR (src=? AND dst=?)", [p.a, p.b, p.b, p.a])
         if selection == .edge(p.id) { selection = nil }
         reloadGraph()
+        let rows = snap["links"] ?? []
+        guard !rows.isEmpty else { return }
+        let (a, b) = rows.count == 1 && (rows[0]["src"] as? String) == p.b ? (p.b, p.a) : (p.a, p.b)
+        let (na, nb) = (Fmt.oneLine(title(a), 20), Fmt.oneLine(title(b), 20))
+        removed(snap, rows.count > 1 ? String(localized: "«\(na)» ⇄ «\(nb)» 연결을 끊었어요") : String(localized: "«\(na)» → «\(nb)» 연결을 끊었어요"),
+                action: String(localized: "연결 끊기"))
+    }
+
+    // ── 되돌리기 (Rust: edit::snapshot / edit::restore — 같은 규칙) ──
+
+    /// 지우기 직전의 행들 (표 → [열 → 값])
+    private func snapshot(_ what: [String: (String, [Any?])]) -> [String: [[String: Any?]]] {
+        var out: [String: [[String: Any?]]] = [:]
+        for (table, (filter, args)) in what {
+            var rows: [[String: Any?]] = []
+            db?.query("SELECT * FROM \(table) WHERE \(filter)", args) { rows.append($0.all) }
+            out[table] = rows
+        }
+        return out
+    }
+
+    /// 뺐다: 알림에 되돌리기 버튼 (10초), 편집 ▸ 실행 취소에도 (최근 20개)
+    private func removed(_ snap: [String: [[String: Any?]]], _ text: String, action: String) {
+        let r = Removal(snap)
+        undos.append(r)
+        if undos.count > 20 { undoManager?.removeAllActions(withTarget: undos.removeFirst()) }
+        // 메뉴에서 불리니 메인 스레드
+        undoManager?.registerUndo(withTarget: r) { [weak self] r in MainActor.assumeIsolated { self?.undo(r) } }
+        undoManager?.setActionName(action)
+        undoNotice = text
+    }
+
+    /// 알림의 되돌리기 (시험 단계 undo 도): 가장 최근에 뺀 것 하나. 실행 취소 관리자는 한 이벤트 안의 항목을 묶으니
+    /// 거치지 않고, 그 항목만 거기서 지운다
+    func undoLast() {
+        undoNotice = nil
+        guard let r = undos.last else { return }
+        undoManager?.removeAllActions(withTarget: r)
+        undo(r)
+    }
+
+    /// 뺀 것을 되돌린다. 그사이 다시 생긴 행은 지금 것을 두고, 다른 끝이 없어진 연결·기록·자리는 뺀다
+    private func undo(_ r: Removal) {
+        guard let i = undos.firstIndex(where: { $0 === r }) else { return }
+        undos.remove(at: i)
+        let snap = r.rows
+        let node = "SELECT 1 FROM nodes WHERE session_id=?"
+        func exists(_ sql: String, _ v: Any??) -> Bool {
+            guard let k = v.flatMap({ $0 }) as? String else { return false }
+            var hit = false
+            db?.query(sql, [k]) { _ in hit = true }
+            return hit
+        }
+        for table in ["nodes", "placements", "links", "node_places", "injections"] {
+            for row in snap[table] ?? [] {
+                let ok: Bool
+                switch table {
+                case "links": ok = exists(node, row["src"]) && exists(node, row["dst"])
+                case "injections": ok = exists(node, row["target"]) && exists(node, row["source"])
+                case "placements": ok = exists(node, row["session_id"]) && exists("SELECT 1 FROM spaces WHERE id=?", row["space"])
+                case "node_places": ok = exists(node, row["session_id"])
+                default: ok = true
+                }
+                guard ok, !row.isEmpty else { continue }
+                let cols = row.keys.sorted()
+                db?.query("INSERT OR IGNORE INTO \(table)(\(cols.map { "\"\($0)\"" }.joined(separator: ", "))) VALUES(\(cols.map { _ in "?" }.joined(separator: ", ")))",
+                          cols.map { row[$0] ?? nil })
+            }
+        }
+        reloadGraph()
+        notice = String(localized: "되돌렸어요")
     }
 
     /// 맥락을 보내는 쪽은 요약이 있어야 한다. 기록이 아직 없는 새 대화는 첫 턴 뒤 Stop 훅이 요약.

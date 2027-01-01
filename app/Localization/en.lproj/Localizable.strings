@@ -8,6 +8,7 @@
 " (포트 %@)" = " (ports %@)";
 " · «%@» 공간에도 있음" = " · also in «%@»";
 " · 노드 %lld · 터미널 %lld" = " · %lld nodes · %lld terminals";
+" · 연결 %lld개" = " · %lld links";
 " — 폴더가 없어요" = " — folder not found";
 " 대화나 터미널을 끄거나 지우지는 않아요." = " No conversation or terminal is closed or deleted.";
 "%@ (키 필요)" = "%@ (key needed)";
@@ -83,8 +84,10 @@
 "~/.config/openrouter/key 에서 가져오기" = "Import from ~/.config/openrouter/key";
 "~/.config/openrouter/or.zsh 의 OR_MODELS 를 OpenRouter 프로필로" = "Turns OR_MODELS in ~/.config/openrouter/or.zsh into OpenRouter profiles";
 "«%@» — 연결이 끊겼다는 안내가 한 번 들어가요" = "«%@» — a one-time note that the link was removed";
+"«%@» → «%@» 연결을 끊었어요" = "Unlinked «%@» → «%@»";
 "«%@» → «%@»: 맥락이 화살표 방향으로 들어가요" = "«%@» → «%@»: context flows in the arrow's direction";
 "«%@» → 이 대화: " = "«%@» → this conversation: ";
+"«%@» ⇄ «%@» 연결을 끊었어요" = "Unlinked «%@» ⇄ «%@»";
 "«%@» 공간 · " = "«%@» workspace · ";
 "«%@» 공간 그래프에 있음" = "In the «%@» workspace graph";
 "«%@» 공간에 넣었어요" = "Added to «%@»";
@@ -97,7 +100,9 @@
 "«%@» 공간을 지울까요?" = "Delete the «%@» workspace?";
 "«%@» 다음 메시지에 들어갈 맥락" = "Context for «%@»'s next message";
 "«%@» 로 다시 열까요?" = "Reopen with «%@»?";
+"«%@» 를 그래프에서 뺐어요" = "Removed «%@» from the graph";
 "«%@» 를 목록에서 뺄까요?" = "Remove «%@» from the list?";
+"«%@» 빼기" = "Remove «%@»";
 "«%@» 에서 «%@» 의 맥락을 받아요. %@" = "«%@» receives «%@»'s context. %@";
 "«%@» 의 맥락을 받는 새 대화" = "New conversation receiving «%@»'s context";
 "«%@»가 아는 내용은 %@ 뒤처져 있어요" = "What «%@» knows is %@ behind";
@@ -199,6 +204,8 @@
 "대화마다 파일을 모아 둘 작업 폴더를 고를 때 쓰는 목록이에요. 각 대화의 작업 폴더는 그래프에서 노드를 선택해 인스펙터의 '작업 폴더' 에서 정해요." = "The folders you can pick as a conversation's work folder. Set each conversation's work folder in the inspector after selecting its node.";
 "대화마다 파일을 모을 '작업 폴더'와, 앱 터미널을 운영체제 샌드박스로 감싸는 '셸 명령 막기'. 아직 다듬는 중이라 기본으로 숨겨 둬요. 이미 켜 둔 대화에서는 늘 보여요." = "Per-conversation 'work folders' and 'block shell commands' (wraps app terminals in the OS sandbox). Hidden by default while they're still being polished; always shown for conversations that already use them.";
 "더 보기" = "More";
+"되돌렸어요" = "Restored";
+"되돌리기" = "Undo";
 "두 대화가 서로의 맥락을 받아요. %@" = "Both conversations receive each other's context. %@";
 "뒤에 있는 탭 보기" = "Show Background Tab";
 "들어 있어요" = "Installed";
@@ -341,6 +348,7 @@
 "여기서 새 대화" = "New Conversation Here";
 "여기에 대화 추가" = "Add Conversation Here";
 "여는 중…" = "Opening…";
+"연결 끊기" = "Unlink";
 "연결 시험" = "Test Connection";
 "연결 핸들" = "Link handle";
 "연결된 %lld개 같이 옮기기" = "Move %lld Linked Together";

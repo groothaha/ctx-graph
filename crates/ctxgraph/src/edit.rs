@@ -120,6 +120,111 @@ pub fn remove_node(con: &Connection, id: &str) -> Res<()> {
     Ok(())
 }
 
+// ── undo for removals ──
+
+/// What a removal deletes, in the order it comes back (cards before what points at them)
+const UNDO_TABLES: [&str; 5] = ["nodes", "placements", "links", "node_places", "injections"];
+
+/// The rows a removal is about to delete, as `{table: [{column: value}]}`, taken in the same transaction as the
+/// removal so `restore` can put back exactly those. `what`: `node` (out of the graph: everything `remove_node`
+/// deletes), `placement` (out of one workspace), `links` (`pairs`: [[src, dst], …])
+pub fn snapshot(con: &Connection, what: &str, id: &str, space: &str, pairs: &[(String, String)]) -> Res<serde_json::Value> {
+    let mut out = serde_json::Map::new();
+    let mut take = |table: &str, filter: &str, args: Vec<&str>| -> Res<()> {
+        let sql = format!("SELECT * FROM {table} WHERE {filter}");
+        let rows = out.entry(table).or_insert_with(|| serde_json::Value::Array(Vec::new()));
+        if let serde_json::Value::Array(list) = rows {
+            list.extend(rows_json(con, &sql, &args)?);
+        }
+        Ok(())
+    };
+    match what {
+        "node" => {
+            take("nodes", "session_id=?1", vec![id])?;
+            take("placements", "session_id=?1", vec![id])?;
+            take("links", "src=?1 OR dst=?1", vec![id])?;
+            take("node_places", "session_id=?1", vec![id])?;
+            take("injections", "target=?1 OR source=?1", vec![id])?;
+        }
+        "placement" => take("placements", "session_id=?1 AND space=?2", vec![id, space])?,
+        _ => {
+            for (a, b) in pairs {
+                take("links", "src=?1 AND dst=?2", vec![a, b])?;
+            }
+        }
+    }
+    Ok(serde_json::Value::Object(out))
+}
+
+fn rows_json(con: &Connection, sql: &str, args: &[&str]) -> Res<Vec<serde_json::Value>> {
+    use rusqlite::types::ValueRef;
+    let mut st = con.prepare(sql)?;
+    let cols: Vec<String> = st.column_names().map(str::to_string).collect();
+    let mut q = st.query(rusqlite::params_from_iter(args))?;
+    let mut out = Vec::new();
+    while let Some(r) = q.next()? {
+        let mut m = serde_json::Map::new();
+        for (i, c) in cols.iter().enumerate() {
+            let v = match r.get_ref(i)? {
+                ValueRef::Null => serde_json::Value::Null,
+                ValueRef::Integer(n) => n.into(),
+                ValueRef::Real(f) => f.into(),
+                ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned().into(),
+                ValueRef::Blob(_) => continue, // none of these tables holds blobs
+            };
+            m.insert(c.clone(), v);
+        }
+        out.push(serde_json::Value::Object(m));
+    }
+    Ok(out)
+}
+
+/// Put back what `snapshot` took. Rows that exist again (the card was added back meanwhile) stay as they are now;
+/// links, delivery records and placements whose other end is gone by now are left out. Columns are checked against
+/// the table, so a snapshot can only name real ones.
+pub fn restore(con: &Connection, snap: &serde_json::Value) -> Res<()> {
+    let exists = |sql: &str, v: Option<&serde_json::Value>| -> Res<bool> {
+        let Some(k) = v.and_then(serde_json::Value::as_str) else { return Ok(false) };
+        Ok(con.query_row(sql, [k], |_| Ok(())).optional()?.is_some())
+    };
+    let node = "SELECT 1 FROM nodes WHERE session_id=?1";
+    for table in UNDO_TABLES {
+        let Some(rows) = snap.get(table).and_then(serde_json::Value::as_array) else { continue };
+        let known: Vec<String> = con
+            .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<Result<_, _>>()?;
+        for row in rows {
+            let Some(m) = row.as_object() else { continue };
+            let ok = match table {
+                "links" => exists(node, m.get("src"))? && exists(node, m.get("dst"))?,
+                "injections" => exists(node, m.get("target"))? && exists(node, m.get("source"))?,
+                "placements" => exists(node, m.get("session_id"))? && exists("SELECT 1 FROM spaces WHERE id=?1", m.get("space"))?,
+                "node_places" => exists(node, m.get("session_id"))?,
+                _ => true,
+            };
+            let cols: Vec<&String> = m.keys().filter(|k| known.contains(k)).collect();
+            if !ok || cols.is_empty() {
+                continue;
+            }
+            let names = cols.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
+            let marks = (1..=cols.len()).map(|i| format!("?{i}")).collect::<Vec<_>>().join(", ");
+            let vals = cols.iter().map(|c| match &m[c.as_str()] {
+                serde_json::Value::Null => rusqlite::types::Value::Null,
+                serde_json::Value::Bool(b) => rusqlite::types::Value::Integer(*b as i64),
+                serde_json::Value::Number(n) => match n.as_i64() {
+                    Some(i) => rusqlite::types::Value::Integer(i),
+                    None => rusqlite::types::Value::Real(n.as_f64().unwrap_or(0.0)),
+                },
+                serde_json::Value::String(s) => rusqlite::types::Value::Text(s.clone()),
+                v => rusqlite::types::Value::Text(v.to_string()),
+            });
+            con.execute(&format!("INSERT OR IGNORE INTO {table}({names}) VALUES({marks})"), rusqlite::params_from_iter(vals))?;
+        }
+    }
+    Ok(())
+}
+
 // ── links ──
 
 /// src → dst: src's context goes into dst

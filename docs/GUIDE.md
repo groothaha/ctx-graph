@@ -60,7 +60,7 @@ Double-click a card (or press ⌘J) to open the conversation on the right with `
 
 The top of the sidebar. Each workspace has its own cards, positions and terminal layout. ⌘1…9 switch, ⌃⌘↑/↓ previous/next, ⇧⌘N new. Terminals in other workspaces keep running and still notify you (unread counts appear next to the workspace). Deleting a workspace moves its conversations and tabs to the main one — nothing is closed.
 
-**One conversation, several workspaces.** A conversation can sit in more than one workspace — right-click its card → *Also Show In*, drag it from the sidebar onto a workspace (or onto the canvas of another one), or tick workspaces in the inspector's *Workspace* menu. Each workspace keeps its own position for the card; the arrows, summaries and context are the same everywhere. *Remove from This Workspace* (⌘⌫) takes it out of the current workspace only; the last one removes it from the graph. Its terminal tab follows you: double-click the card in another workspace and the tab moves there.
+**One conversation, several workspaces.** A conversation can sit in more than one workspace — right-click its card → *Also Show In*, drag it from the sidebar onto a workspace (or onto the canvas of another one), or tick workspaces in the inspector's *Workspace* menu. Each workspace keeps its own position for the card; the arrows, summaries and context are the same everywhere. *Remove from This Workspace* (⌘⌫) takes it out of the current workspace only; the last one removes it from the graph. Either way a notice offers *Undo* for ten seconds, and ⌘Z (Edit ▸ Undo) brings back the last 20 removals of cards and arrows later too — with their summary, links, what each conversation already received, folders and places, exactly as they were. Its terminal tab follows you: double-click the card in another workspace and the tab moves there.
 
 ## Models
 
@@ -116,6 +116,7 @@ Settings → Claude Code → *Show experimental features*:
 | ⌥⌘= / ⌥⌘− | zoom graph in / out |
 | ⌥⌘1 / ⌥⌘0 | graph 100% / show all cards |
 | ⌘⌫ | delete selection |
+| ⌘Z | undo the last removal (Edit ▸ Undo) |
 | ⌘R | rescan conversations |
 | ⌘1…9 | switch workspace |
 | ⌃⌘↑ / ⌃⌘↓ | previous / next workspace |
