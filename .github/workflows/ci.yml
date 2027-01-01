@@ -377,10 +377,12 @@ jobs:
     # the installers people download (step 5b): Windows, a per-user setup .exe (NSIS); Linux, .deb and AppImage.
     # tauri.bundle.conf.json bundles the ctxgraph CLI next to the app (externalBin) only here: tauri-build copies a
     # bundled program in at compile time, so in tauri.conf.json every build would need it.
+    # Linux: the oldest runner, as in release.yml (the packages then also run on older systems); the gate and update
+    # jobs install them on the newest
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -423,6 +425,7 @@ jobs:
           # the same app as version 9.9.9, with its update signatures: what the update job offers the installed one
           $TAURI build --ci --bundles "$B" --config tauri.bundle.conf.json --config "$RUNNER_TEMP/test-updater.json" --config '{"version":"9.9.9"}' -- --locked
           find target/release/bundle -type f -name 'CtxGraph_9.9.9*' \( -name '*-setup.exe*' -o -name '*.deb*' -o -name '*.AppImage*' \) -exec cp {} "$RUNNER_TEMP/update/" \;
+          cp "$RUNNER_TEMP/test.key.pub" "$RUNNER_TEMP/update/"
           ls -la "$RUNNER_TEMP/installers" "$RUNNER_TEMP/update"
       - uses: actions/upload-artifact@v4
         with:
@@ -580,18 +583,10 @@ jobs:
         run: |
           U="$RUNNER_TEMP/update"; D="$RUNNER_TEMP/upd"
           python crates/ctxgraph-app/tools/gate/fixture.py "$D" > /dev/null
-          python - "$U" "$KIND" <<'PY'
-          import glob, json, os, sys
-          U, kind = sys.argv[1:]
-          ext, target = {"nsis": ("-setup.exe", "windows-x86_64-nsis"), "deb": (".deb", "linux-x86_64-deb"),
-                         "appimage": (".AppImage", "linux-x86_64-appimage")}[kind]
-          f = glob.glob(os.path.join(U, "CtxGraph_9.9.9*" + ext))[0]
-          sig = open(f + ".sig", encoding="utf-8").read()
-          json.dump({"version": "9.9.9", "notes": "CI update test", "pub_date": "2027-01-01T00:00:00Z",
-                     "platforms": {target: {"signature": sig, "url": "http://127.0.0.1:8765/" + os.path.basename(f)}}},
-                    open(os.path.join(U, "latest.json"), "w"))
-          print("offering", os.path.basename(f), "as", target)
-          PY
+          # latest.json as release.yml writes it (same script), with the throwaway key the package job signed with
+          python crates/ctxgraph-app/tools/release_manifest.py --version 9.9.9 --dir "$U" --base-url http://127.0.0.1:8765/ \
+            --require "$KIND" --pubkey "$(cat "$U/test.key.pub")" --notes "CI update test" > "$U/latest.json"
+          cat "$U/latest.json"
           python -u -m http.server 8765 --bind 127.0.0.1 --directory "$U" > "$RUNNER_TEMP/http.log" 2>&1 &
           if [ "$RUNNER_OS" = Linux ]; then
             # its own X server, not xvfb-run: the restarted app must still have a display after the first one quits

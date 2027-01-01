@@ -2,10 +2,10 @@
 
 <h1 align="center">CtxGraph</h1>
 
-<p align="center"><b>A Mac app that wires your Claude Code conversations together.</b><br>
+<p align="center"><b>A desktop app that wires your Claude Code conversations together.</b><br>
 Draw an arrow from A to B, and every message you send in B carries A's latest summary.</p>
 
-<p align="center"><b>macOS only</b> (14+) · free & open source (MIT) · runs locally, no server<br>
+<p align="center">macOS 14+ · Windows and Linux (beta) · free & open source (MIT) · runs locally, no server<br>
 English · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 ---
@@ -16,7 +16,7 @@ You split work across Claude Code conversations — one for the backend, one for
 - **A ⇄ B** — they share context both ways.
 - Each line shows at a glance whether B already knows what A just decided: a filled pin where it enters B means up to date, a yellow line means a new summary is waiting.
 
-It is a native Mac app with built-in terminals, so you can open any conversation next to the graph and keep working.
+It has built-in terminals, so you can open any conversation next to the graph and keep working. On the Mac it is a native SwiftUI app; on Windows and Linux it is a newer app (Rust + Tauri) with the same graph, arrows and summaries.
 
 ## How it works
 
@@ -33,7 +33,9 @@ Conversations that don't send anywhere are never summarized. There is no server:
 
 ## Install
 
-**Requirements:** a Mac with macOS 14 or later (there is no Windows or Linux version), [Claude Code](https://claude.com/claude-code), and Python 3.9+ (the `python3` that comes with the macOS developer tools is enough — the app offers to install them if missing).
+### Mac
+
+**Requirements:** macOS 14 or later, [Claude Code](https://claude.com/claude-code), and Python 3.9+ (the `python3` that comes with the macOS developer tools is enough — the app offers to install them if missing).
 
 **Option 1 — download.** Get `CtxGraph-<version>.zip` from [Releases](https://github.com/groothaha/ctx-graph/releases), unzip, and move `CtxGraph.app` to Applications.
 CtxGraph is **not notarized** (that needs a paid Apple developer account), so the first time macOS will refuse to open it. Open **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** — or run:
@@ -56,6 +58,17 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 ```
 
 `build.sh` first checks what it needs (macOS 14+, the Command Line Tools, Swift 5.9+, Python, Claude Code) and offers to install the Command Line Tools if they are missing; `./build.sh --check` runs only that check. If it can't build — for example the Command Line Tools lack a plugin that the newest SDK needs — it tries your installed Xcode and older SDKs, and finally offers to install the prebuilt release instead (`./build.sh --prebuilt` does that directly). Details: [Building](docs/DEVELOPMENT.md#building).
+
+### Windows and Linux (beta)
+
+New in 0.2.0. CI installs it on Windows and Ubuntu and runs linked conversations through it on every change, but it has seen little use on real machines so far — please [open an issue](https://github.com/groothaha/ctx-graph/issues) if something doesn't work. Not in it yet: split panes, vertical tabs and notifications.
+
+**Requirements:** [Claude Code](https://claude.com/claude-code). No Python.
+
+- **Windows 10/11 (x64):** download `CtxGraph_<version>_x64-setup.exe` from [Releases](https://github.com/groothaha/ctx-graph/releases) and run it. It installs for your user only (no administrator rights). The installer isn't code-signed yet, so SmartScreen may say "Windows protected your PC": click **More info → Run anyway**.
+- **Linux (x86_64, glibc 2.35+ — Ubuntu 22.04, Debian 12 and newer):** the `.deb` (`sudo apt install ./CtxGraph_<version>_amd64.deb`) or the AppImage (`chmod +x CtxGraph_<version>_amd64.AppImage`, then run it; it needs `libfuse2`, on Ubuntu 24.04 `libfuse2t64`).
+
+It updates itself: when a new version is out it offers **Update and restart**, after checking the download against the project's signing key (Settings → Updates). To build it from source, see [The cross-platform app](docs/DEVELOPMENT.md#the-cross-platform-app-cratesctxgraph-app).
 
 ## First run
 
@@ -80,14 +93,21 @@ More in the [guide](docs/GUIDE.md) — arrow states, terminals, workspaces, mode
 
 ## Privacy and cost
 
-- Everything stays on your Mac: transcripts are read from `~/.claude/projects`, the graph lives in `~/Library/Application Support/CtxGraph/`. No telemetry, no account.
+- Everything stays on your computer: transcripts are read from `~/.claude/projects`, the graph lives in CtxGraph's data folder (Mac `~/Library/Application Support/CtxGraph/`, Windows `%APPDATA%\CtxGraph`, Linux `~/.local/share/ctxgraph`). No telemetry, no account.
 - The only thing sent anywhere is the summary request, which goes to Anthropic through your own Claude Code login — so it **counts toward your Claude Code usage** (Settings → Claude Code shows how many summaries ran today / this week). You can switch the summary model to an API key (Anthropic, OpenRouter or any Anthropic-compatible endpoint) instead.
 - Only conversations with an outgoing arrow are ever summarized, and only their new messages.
+- The Windows and Linux app asks GitHub for the newest release when it starts and once a day; turn that off in Settings → Updates.
 - In-app terminals start Claude Code with its normal permission prompts. *Run Claude without permission prompts* (`--dangerously-skip-permissions`) is an opt-in in Settings → Terminal.
 
 ## Turning it off
 
-Settings → Claude Code → **Turn off (remove hooks)**, or `python3 -I ~/Library/Application\ Support/CtxGraph/bin/ctxgraph.py uninstall-hooks`. Only CtxGraph's hooks are removed; your other hooks and settings stay. To remove everything, also delete `~/Library/Application Support/CtxGraph`.
+Settings → Claude Code → **Turn off (remove hooks)**. Only CtxGraph's hooks are removed; your other hooks and settings stay. From a terminal:
+
+- Mac: `python3 -I ~/Library/Application\ Support/CtxGraph/bin/ctxgraph.py uninstall-hooks`
+- Windows: `%APPDATA%\CtxGraph\bin\ctxgraph.exe uninstall-hooks`
+- Linux: `~/.local/share/ctxgraph/bin/ctxgraph uninstall-hooks`
+
+To remove everything, also delete the data folder. On Windows and Linux, turn it off before you uninstall the app: the hook program lives in the data folder, so Claude Code keeps using it after the app is gone.
 
 ## FAQ
 
@@ -97,7 +117,7 @@ Settings → Claude Code → **Turn off (remove hooks)**, or `python3 -I ~/Libra
 
 **Does it slow Claude Code down?** For conversations that aren't in the graph the hook exits in about 45 ms. Summaries run in the background after a turn ends.
 
-**Windows / Linux?** Not at the moment — CtxGraph is a macOS-only SwiftUI app.
+**Windows / Linux?** Yes, as a beta since 0.2.0 — see [Install](#windows-and-linux-beta).
 
 ## Documentation
 

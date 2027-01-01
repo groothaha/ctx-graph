@@ -236,9 +236,16 @@ The backend follows the app: the app passes `CTXGRAPH_LANG`, `ctxgraph.py` store
 
 ## Releasing
 
-1. Bump `CFBundleShortVersionString` (and the build number `CFBundleVersion`) in `app/Info.plist` and `VERSION` in `bin/ctxgraph.py` (a test checks they match). Edit the plist as text — `PlistBuddy` re-sorts every key.
+1. Bump the version everywhere it is stored: `CFBundleShortVersionString` (and the build number `CFBundleVersion`) in `app/Info.plist`, `VERSION` in `bin/ctxgraph.py` (a test checks these two match), `version` in `crates/ctxgraph/Cargo.toml` and `VERSION` in `crates/ctxgraph/src/lib.rs`, `version` in `crates/ctxgraph-app/Cargo.toml` and `crates/ctxgraph-app/tauri.conf.json`. Edit the plist as text — `PlistBuddy` re-sorts every key. Run `cargo build` in both crates so the lockfiles follow.
 2. `cd tests && python3 -m unittest discover -s . -t .`
-3. `OUT=dist/CtxGraph.app ./build.sh && cd dist && ditto -c -k --keepParent CtxGraph.app CtxGraph-<version>.zip && shasum -a 256 CtxGraph-<version>.zip`
-4. Create a GitHub release with the zip; update `version` and `sha256` in `packaging/homebrew/ctxgraph.rb` and copy it to the tap repository (`groothaha/homebrew-tap`, `Casks/ctxgraph.rb`).
+3. Write the release notes in `docs/releases/v<version>.md`.
+4. Once `main` is green, push the tag `v<version>`. The `release` workflow (`.github/workflows/release.yml`) checks the tag matches `tauri.conf.json` and `Info.plist`, then builds:
+   - the Mac zip `CtxGraph-<version>.zip`: the Swift app, built with `./build.sh` and the Xcode in `.xcode-version` on macOS 26 (arm64, ad-hoc signed);
+   - the Windows setup `.exe` and the Linux `.deb` and AppImage (Linux on Ubuntu 22.04, so glibc 2.35 and later), signed for updates with the project's key from the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`;
+   - `latest.json` (`crates/ctxgraph-app/tools/release_manifest.py`), which stops the release if an installer is missing or was signed with a key other than the public key in `tauri.conf.json`.
 
-The app is ad-hoc signed, not notarized; users approve it once under *Privacy & Security* (or build from source).
+   It makes a **draft** release with those files and the notes. A rerun of the workflow replaces the files of the existing draft.
+5. Check the draft and publish it. Installed Windows and Linux copies see the update only after it's published: they read `releases/latest/download/latest.json`, so every release needs a `latest.json`.
+6. Homebrew: set `version` and `sha256` (the zip's SHA-256, shown on the release page and in the `mac` job's log) in `packaging/homebrew/ctxgraph.rb` and copy the file to the tap repository (`groothaha/homebrew-tap`, `Casks/ctxgraph.rb`).
+
+The Mac app is ad-hoc signed, not notarized; users approve it once under *Privacy & Security* (or build from source). The Windows installer isn't code-signed either (SmartScreen asks once). The update signing key is kept by the maintainer outside the repository: without it, later versions can't be signed so that installed copies accept them, and everyone would have to reinstall by hand once.

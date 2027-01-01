@@ -28,7 +28,7 @@ pub mod transcript;
 pub mod util;
 
 /// Same as the app's CFBundleShortVersionString (tests/test_schema.py checks the Python one)
-pub const VERSION: &str = "0.1.1";
+pub const VERSION: &str = "0.2.0";
 
 /// graph.sqlite format number (PRAGMA user_version). Bump together with the app's Schema.version.
 pub const SCHEMA_VERSION: i64 = 3;

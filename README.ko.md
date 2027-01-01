@@ -2,10 +2,10 @@
 
 <h1 align="center">CtxGraph</h1>
 
-<p align="center"><b>Claude Code 대화끼리 맥락을 이어 주는 맥 앱</b><br>
+<p align="center"><b>Claude Code 대화끼리 맥락을 이어 주는 데스크톱 앱</b><br>
 A 에서 B 로 화살표를 그으면, B 에서 보내는 메시지마다 A 의 최신 요약이 같이 들어가요.</p>
 
-<p align="center"><b>맥 전용</b> (macOS 14 이상) · 무료 오픈소스 (MIT) · 내 맥에서만 동작, 서버 없음<br>
+<p align="center">macOS 14 이상 · 윈도우·리눅스 (베타) · 무료 오픈소스 (MIT) · 내 컴퓨터에서만 동작, 서버 없음<br>
 <a href="README.md">English</a> · 한국어 · <a href="README.ja.md">日本語</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 ---
@@ -16,7 +16,7 @@ A 에서 B 로 화살표를 그으면, B 에서 보내는 메시지마다 A 의 
 - **A ⇄ B** — 서로 맥락을 나눠요.
 - 선만 봐도 A 에서 방금 정한 걸 B 가 이미 아는지 보여요: B 쪽 핀이 채워져 있으면 최신, 노란 선이면 새 요약이 기다리는 중.
 
-터미널이 들어 있는 맥 앱이라, 그래프 옆에서 아무 대화나 열어 이어서 작업할 수 있어요.
+터미널이 들어 있어서, 그래프 옆에서 아무 대화나 열어 이어서 작업할 수 있어요. 맥에선 SwiftUI 네이티브 앱이고, 윈도우·리눅스에선 같은 그래프·화살표·요약을 가진 새 앱(Rust + Tauri)이에요.
 
 ## 어떻게 동작하나요
 
@@ -33,7 +33,9 @@ A 에서 B 로 화살표를 그으면, B 에서 보내는 메시지마다 A 의 
 
 ## 설치
 
-**필요한 것:** macOS 14 이상인 맥 (윈도우·리눅스용은 없어요), [Claude Code](https://claude.com/claude-code), Python 3.9 이상 (맥 개발자 도구에 들어 있는 `python3` 면 충분해요 — 없으면 앱이 설치를 안내해요).
+### 맥
+
+**필요한 것:** macOS 14 이상, [Claude Code](https://claude.com/claude-code), Python 3.9 이상 (맥 개발자 도구에 들어 있는 `python3` 면 충분해요 — 없으면 앱이 설치를 안내해요).
 
 **방법 1 — 내려받기.** [Releases](https://github.com/groothaha/ctx-graph/releases) 에서 `CtxGraph-<버전>.zip` 을 받아 풀고 `CtxGraph.app` 을 응용 프로그램 폴더로 옮겨요.
 CtxGraph 는 **애플 공증을 받지 않았어요** (유료 개발자 계정이 필요해서요). 그래서 처음엔 macOS 가 열기를 막아요. **시스템 설정 → 개인정보 보호 및 보안** 에서 아래로 내려 **그래도 열기** 를 누르거나, 터미널에서:
@@ -56,6 +58,17 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 ```
 
 `build.sh` 는 먼저 필요한 것(macOS 14 이상, Command Line Tools, Swift 5.9 이상, Python, Claude Code)을 확인하고, 개발자 도구가 없으면 설치 창을 띄울지 물어봐요. 확인만 하려면 `./build.sh --check`. 빌드가 안 되면(예: 최신 SDK 가 쓰는 플러그인이 Command Line Tools 에 없을 때) 설치된 Xcode 와 이전 SDK 로 다시 해 보고, 그래도 안 되면 미리 빌드된 앱을 대신 설치할지 물어봐요 (`./build.sh --prebuilt` 는 바로 설치). 자세한 건 [Building](docs/DEVELOPMENT.md#building) (영어).
+
+### 윈도우·리눅스 (베타)
+
+0.2.0 에서 새로 나왔어요. 바뀔 때마다 CI 가 윈도우와 우분투에 설치해서 연결된 대화를 돌려 보지만, 실제 컴퓨터에서는 아직 많이 안 써 봤어요 — 안 되는 게 있으면 [이슈](https://github.com/groothaha/ctx-graph/issues)로 알려 주세요. 아직 없는 것: 화면 나누기, 세로 탭, 알림.
+
+**필요한 것:** [Claude Code](https://claude.com/claude-code). Python 은 필요 없어요.
+
+- **윈도우 10/11 (x64):** [Releases](https://github.com/groothaha/ctx-graph/releases) 에서 `CtxGraph_<버전>_x64-setup.exe` 를 받아 실행해요. 내 사용자 계정에만 설치돼서 관리자 권한이 필요 없어요. 설치 파일에 아직 코드 서명이 없어서 SmartScreen 이 "Windows의 PC 보호" 창을 띄울 수 있어요: **추가 정보 → 실행** 을 누르세요.
+- **리눅스 (x86_64, glibc 2.35 이상 — 우분투 22.04, 데비안 12 이후):** `.deb` (`sudo apt install ./CtxGraph_<버전>_amd64.deb`) 또는 AppImage (`chmod +x CtxGraph_<버전>_amd64.AppImage` 후 실행. `libfuse2` 가 필요하고, 우분투 24.04 에선 `libfuse2t64`).
+
+스스로 업데이트해요: 새 버전이 나오면 내려받은 파일을 프로젝트 서명 키로 확인한 뒤 **업데이트하고 다시 시작** 을 보여 줘요 (설정 → 업데이트). 소스에서 빌드하려면 [The cross-platform app](docs/DEVELOPMENT.md#the-cross-platform-app-cratesctxgraph-app) (영어).
 
 ## 처음 켜면
 
@@ -80,15 +93,22 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 
 ## 개인정보와 비용
 
-- 모든 게 내 맥에 남아요: 대화 기록은 `~/.claude/projects` 에서 읽고, 그래프는 `~/Library/Application Support/CtxGraph/` 에 있어요. 원격 수집도, 계정도 없어요.
+- 모든 게 내 컴퓨터에 남아요: 대화 기록은 `~/.claude/projects` 에서 읽고, 그래프는 CtxGraph 데이터 폴더(맥 `~/Library/Application Support/CtxGraph/`, 윈도우 `%APPDATA%\CtxGraph`, 리눅스 `~/.local/share/ctxgraph`)에 있어요. 원격 수집도, 계정도 없어요.
 - 밖으로 나가는 건 요약 요청뿐이고, 내 Claude Code 로그인으로 Anthropic 에 가요 — 그래서 **Claude Code 사용량에 포함돼요** (설정 → Claude Code 에서 오늘·이번 주 요약 횟수를 볼 수 있어요). 요약 모델을 API 키(Anthropic, OpenRouter, Anthropic 호환 주소)로 바꿀 수도 있어요.
 - 나가는 화살표가 있는 대화만, 새로 붙은 메시지만 요약해요.
+- 윈도우·리눅스 앱은 켤 때와 하루에 한 번 GitHub 에 최신 릴리스를 물어봐요. 설정 → 업데이트에서 끌 수 있어요.
 - 앱 터미널의 Claude Code 는 평소처럼 권한을 물어봐요. *권한 확인 없이 실행* (`--dangerously-skip-permissions`) 은 설정 → 터미널에서 직접 켜야 해요.
 - 한국어 화면에선 터미널 글꼴이 D2Coding 이라 한글이 벌어지지 않아요 (설정 → 터미널에서 SF Mono 로 바꿀 수 있어요).
 
 ## 끄기
 
-설정 → Claude Code → **끄기 (훅 빼기)**, 또는 `python3 -I ~/Library/Application\ Support/CtxGraph/bin/ctxgraph.py uninstall-hooks`. CtxGraph 의 훅만 빠지고 다른 훅·설정은 그대로예요. 전부 지우려면 `~/Library/Application Support/CtxGraph` 도 지우세요.
+설정 → Claude Code → **끄기 (훅 빼기)**. CtxGraph 의 훅만 빠지고 다른 훅·설정은 그대로예요. 터미널에서는:
+
+- 맥: `python3 -I ~/Library/Application\ Support/CtxGraph/bin/ctxgraph.py uninstall-hooks`
+- 윈도우: `%APPDATA%\CtxGraph\bin\ctxgraph.exe uninstall-hooks`
+- 리눅스: `~/.local/share/ctxgraph/bin/ctxgraph uninstall-hooks`
+
+전부 지우려면 데이터 폴더도 지우세요. 윈도우·리눅스에선 앱을 지우기 전에 먼저 끄세요: 훅 프로그램이 데이터 폴더에 있어서, 앱을 지워도 Claude Code 가 계속 그걸 불러요.
 
 ## 자주 묻는 것
 
@@ -98,7 +118,7 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 
 **Claude Code 가 느려지나요?** 그래프에 없는 대화에선 훅이 45ms 쯤 만에 끝나요. 요약은 턴이 끝난 뒤 뒤에서 돌아요.
 
-**윈도우·리눅스는요?** 지금은 안 돼요 — SwiftUI 맥 앱이에요.
+**윈도우·리눅스는요?** 0.2.0 부터 베타로 돼요 — [설치](#설치)를 보세요.
 
 ## 문서
 

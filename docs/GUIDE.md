@@ -2,6 +2,8 @@
 
 Everything the app does, roughly in the order you'll meet it. The app follows your macOS language (English or Korean).
 
+This guide describes the Mac app. The Windows and Linux app (beta) works the same way, with Ctrl where the Mac uses ⌘. It doesn't have split panes, vertical tabs or notifications yet, and it adds Settings → Updates (it updates itself).
+
 ## The graph
 
 **Add conversations.** The sidebar lists your Claude Code conversations (newest first; ⌘R rescans). Drag one onto the canvas — a dashed card shows where it will land — or double-click it. Right-click empty canvas for *Add Conversation Here* (recent conversations, or *Find a Conversation…*) and *New Conversation Here*. Dropping a conversation onto a workspace row puts it in that workspace.

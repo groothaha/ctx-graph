@@ -2,13 +2,13 @@
 
 <h1 align="center">CtxGraph</h1>
 
-<p align="center"><b>Claude Code の会話どうしを線でつなぐ Mac アプリ</b><br>
+<p align="center"><b>Claude Code の会話どうしを線でつなぐデスクトップアプリ</b><br>
 A から B へ矢印を引くと、B で送るメッセージごとに A の最新の要約が一緒に届きます。</p>
 
-<p align="center"><b>Mac 専用</b>（macOS 14 以降）· 無料・オープンソース (MIT) · ローカルで動作、サーバー不要<br>
+<p align="center">macOS 14 以降 · Windows・Linux（ベータ）· 無料・オープンソース (MIT) · ローカルで動作、サーバー不要<br>
 <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · 日本語 · <a href="README.zh-CN.md">简体中文</a></p>
 
-> アプリの表示言語は英語と韓国語です（macOS の言語設定が韓国語なら韓国語、それ以外は英語）。日本語 UI はまだありません。
+> アプリの表示言語は英語と韓国語です（OS の言語設定が韓国語なら韓国語、それ以外は英語）。日本語 UI はまだありません。
 
 ---
 
@@ -18,7 +18,7 @@ A から B へ矢印を引くと、B で送るメッセージごとに A の最�
 - **A ⇄ B** — 双方向にコンテキストを共有します。
 - 線を見るだけで、A で決めたことを B がもう知っているかがわかります。B 側のピンが塗りつぶされていれば最新、黄色い線なら新しい要約が待機中です。
 
-ターミナルを内蔵したネイティブ Mac アプリなので、グラフの隣でどの会話でも開いてそのまま作業を続けられます。
+ターミナルを内蔵しているので、グラフの隣でどの会話でも開いてそのまま作業を続けられます。Mac では SwiftUI のネイティブアプリ、Windows と Linux では同じグラフ・矢印・要約を持つ新しいアプリ（Rust + Tauri）です。
 
 ## 仕組み
 
@@ -35,7 +35,9 @@ A から B へ矢印を引くと、B で送るメッセージごとに A の最�
 
 ## インストール
 
-**必要なもの:** macOS 14 以降の Mac（Windows・Linux 版はありません）、[Claude Code](https://claude.com/claude-code)、Python 3.9 以降（macOS の開発者ツールに入っている `python3` で十分です。なければアプリがインストールを案内します）。
+### Mac
+
+**必要なもの:** macOS 14 以降、[Claude Code](https://claude.com/claude-code)、Python 3.9 以降（macOS の開発者ツールに入っている `python3` で十分です。なければアプリがインストールを案内します）。
 
 **方法 1 — ダウンロード。** [Releases](https://github.com/groothaha/ctx-graph/releases) から `CtxGraph-<バージョン>.zip` をダウンロードして展開し、`CtxGraph.app` を「アプリケーション」フォルダに移動します。
 CtxGraph は **Apple の公証を受けていません**（有料の開発者アカウントが必要なため）。そのため初回は macOS が開くのを拒否します。**システム設定 → プライバシーとセキュリティ** を下までスクロールして **このまま開く** をクリックするか、次を実行してください。
@@ -58,6 +60,17 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 ```
 
 `build.sh` はまず必要なもの（macOS 14 以降、Command Line Tools、Swift 5.9 以降、Python、Claude Code）を確認し、Command Line Tools がなければインストールするか尋ねます。確認だけなら `./build.sh --check`。ビルドできない場合（例：最新の SDK が必要とするプラグインが Command Line Tools にない）は、インストール済みの Xcode や古い SDK で再試行し、それでも駄目ならビルド済みのアプリを代わりにインストールするか尋ねます（`./build.sh --prebuilt` ですぐにインストール）。詳しくは [DEVELOPMENT.md の Building](docs/DEVELOPMENT.md#building)（英語）。
+
+### Windows・Linux（ベータ）
+
+0.2.0 で追加されました。変更のたびに CI が Windows と Ubuntu にインストールし、つないだ会話を実際に流して確かめていますが、実機ではまだあまり使われていません。うまく動かないときは [Issue](https://github.com/groothaha/ctx-graph/issues) で知らせてください。まだないもの：画面分割、縦タブ、通知。
+
+**必要なもの:** [Claude Code](https://claude.com/claude-code)。Python は不要です。
+
+- **Windows 10/11 (x64):** [Releases](https://github.com/groothaha/ctx-graph/releases) から `CtxGraph_<version>_x64-setup.exe` をダウンロードして実行します。自分のユーザーだけにインストールされるので、管理者権限は要りません。インストーラーにはまだコード署名がないため、SmartScreen が「Windows によって PC が保護されました」と表示することがあります。**詳細情報 → 実行** をクリックしてください。
+- **Linux (x86_64、glibc 2.35 以降 — Ubuntu 22.04、Debian 12 以降):** `.deb`（`sudo apt install ./CtxGraph_<version>_amd64.deb`）か AppImage（`chmod +x CtxGraph_<version>_amd64.AppImage` してから実行。`libfuse2` が必要で、Ubuntu 24.04 では `libfuse2t64`）。
+
+自動で更新されます。新しいバージョンが出ると、ダウンロードしたファイルをプロジェクトの署名鍵で確認してから **Update and restart** を表示します（Settings → Updates）。ソースからビルドするには [The cross-platform app](docs/DEVELOPMENT.md#the-cross-platform-app-cratesctxgraph-app)（英語）。
 
 ## 初回起動
 
@@ -82,14 +95,21 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 
 ## プライバシーとコスト
 
-- すべてあなたの Mac の中に残ります。会話の記録は `~/.claude/projects` から読み、グラフは `~/Library/Application Support/CtxGraph/` に保存されます。テレメトリもアカウントもありません。
+- すべてあなたのコンピューターの中に残ります。会話の記録は `~/.claude/projects` から読み、グラフは CtxGraph のデータフォルダー（Mac `~/Library/Application Support/CtxGraph/`、Windows `%APPDATA%\CtxGraph`、Linux `~/.local/share/ctxgraph`）に保存されます。テレメトリもアカウントもありません。
 - 外部に送られるのは要約のリクエストだけで、あなた自身の Claude Code のログインで Anthropic に送られます。そのため **Claude Code の使用量に含まれます**（Settings → Claude Code で今日・今週の要約回数を確認できます）。要約モデルを API キー（Anthropic、OpenRouter、Anthropic 互換のエンドポイント）に切り替えることもできます。
 - 要約されるのは出ていく矢印がある会話だけで、それも新しいメッセージだけです。
+- Windows・Linux 版は、起動時と 1 日 1 回、GitHub に最新のリリースを問い合わせます。Settings → Updates でオフにできます。
 - アプリ内ターミナルの Claude Code は、通常どおり権限の確認を求めます。*Run Claude without permission prompts*（`--dangerously-skip-permissions`）は Settings → Terminal で自分でオンにした場合だけ有効です。
 
 ## オフにする
 
-Settings → Claude Code → **Turn off (remove hooks)**、または `python3 -I ~/Library/Application\ Support/CtxGraph/bin/ctxgraph.py uninstall-hooks`。削除されるのは CtxGraph のフックだけで、ほかのフックや設定はそのままです。すべて消すには `~/Library/Application Support/CtxGraph` も削除してください。
+Settings → Claude Code → **Turn off (remove hooks)**。削除されるのは CtxGraph のフックだけで、ほかのフックや設定はそのままです。ターミナルからは：
+
+- Mac: `python3 -I ~/Library/Application\ Support/CtxGraph/bin/ctxgraph.py uninstall-hooks`
+- Windows: `%APPDATA%\CtxGraph\bin\ctxgraph.exe uninstall-hooks`
+- Linux: `~/.local/share/ctxgraph/bin/ctxgraph uninstall-hooks`
+
+すべて消すにはデータフォルダーも削除してください。Windows と Linux では、アプリをアンインストールする前にオフにしてください。フックのプログラムはデータフォルダーにあるので、アプリを消しても Claude Code はそれを呼び続けます。
 
 ## よくある質問
 
@@ -99,7 +119,7 @@ Settings → Claude Code → **Turn off (remove hooks)**、または `python3 -I
 
 **Claude Code が遅くなりませんか？** グラフにない会話では、フックは 45 ms ほどで終わります。要約はターンが終わった後にバックグラウンドで実行されます。
 
-**Windows や Linux は？** 今のところ対応していません。SwiftUI の Mac アプリです。
+**Windows や Linux は？** 0.2.0 からベータ版で対応しています。[インストール](#インストール)を見てください。
 
 ## ドキュメント
 

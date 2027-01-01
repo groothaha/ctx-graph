@@ -114,7 +114,7 @@ ORC_PATH = HOME / ".config" / "openrouter" / "or.zsh"
 ORC_KEY_PATH = HOME / ".config" / "openrouter" / "key"
 OPENROUTER_BASE = "https://openrouter.ai/api"
 
-VERSION = "0.1.1"           # 앱 Info.plist 의 CFBundleShortVersionString 과 같게 (tests/test_schema.py)
+VERSION = "0.2.0"           # 앱 Info.plist 의 CFBundleShortVersionString 과 같게 (tests/test_schema.py)
 
 # graph.sqlite 형식 번호 (PRAGMA user_version). 형식을 바꿀 때는 MIGRATIONS 에 단계를 더하고
 # 앱의 Schema.version (app/Sources/CtxGraph/Backend.swift) 도 같이 올린다 — tests/test_schema.py 가 확인함
