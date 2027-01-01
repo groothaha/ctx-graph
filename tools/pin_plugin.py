@@ -88,7 +88,11 @@ def main(argv=None):
         m["version"] = version
         with open(manifest, "w", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(m, indent=2, ensure_ascii=False) + "\n")
-    print("wrote %s%s" % (os.path.relpath(lock, ROOT), " and the plugin's version" if os.path.exists(manifest) else ""))
+    try:
+        shown = os.path.relpath(lock, ROOT)
+    except ValueError:      # Windows: another drive
+        shown = lock
+    print("wrote %s%s" % (shown, " and the plugin's version" if os.path.exists(manifest) else ""))
 
 
 if __name__ == "__main__":
