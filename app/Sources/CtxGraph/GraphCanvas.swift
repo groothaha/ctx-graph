@@ -52,6 +52,20 @@ struct GraphCanvas: View {
         var target: String?
     }
 
+    /// 잇거나 화살표 끝을 옮기는 중일 때 포인터 옆에 띄울 말
+    private var dragLabel: (text: String, on: Bool, at: CGPoint)? {
+        if let l = linking {
+            guard let t = l.target else { return (String(localized: "다른 카드에 놓으면 이어져요"), false, vp.toScreen(l.to)) }
+            return (String(localized: "«\(store.title(l.from))» 의 맥락이 «\(store.title(t))» 에 들어가요"), true, vp.toScreen(l.to))
+        }
+        if let r = rewiring {
+            guard let t = r.target else { return (String(localized: "다른 카드에 놓으면 화살표가 옮겨가요"), false, vp.toScreen(r.point)) }
+            let src = r.end == .tail ? t : r.link.src, dst = r.end == .head ? t : r.link.dst
+            return (String(localized: "«\(store.title(src))» 의 맥락이 «\(store.title(dst))» 에 들어가요"), true, vp.toScreen(r.point))
+        }
+        return nil
+    }
+
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
@@ -120,6 +134,19 @@ struct GraphCanvas: View {
             .overlay(alignment: .bottomLeading) {
                 ZoomControls().padding(12)
             }
+            .overlay(alignment: .bottom) {
+                // 첫 연결 전까지: 다음에 할 일 한 줄 (× 는 영영 숨김, Windows/Linux 앱과 같은 설정)
+                if !store.nodes.isEmpty && store.links.isEmpty && store.settings["link_hint"] != "off" {
+                    let narrow = geo.size.width < 720
+                    LinkHint(count: store.nodes.count) { store.setSetting("link_hint", "off") }
+                        .padding(.horizontal, narrow ? 12 : 150)
+                        .padding(.bottom, narrow ? 48 : 12)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                // 잇는 중: 맥락이 어느 쪽으로 갈지 (6.5pt 핀만으로는 안 보인다) — 화면 크기 그대로
+                if let d = dragLabel { LinkLabel(text: d.text, on: d.on, at: d.at, size: geo.size) }
+            }
             .onAppear {
                 ListDrag.shared.store = store
                 vp.attach(store)
@@ -145,6 +172,13 @@ struct GraphCanvas: View {
                 .environmentObject(terms)
         }
         .onChange(of: store.space) { old, new in vp.spaceChanged(from: old, to: new) }
+        .onChange(of: vp.testLink) {
+            // 시험: linkdrag:<앞>,<뒤> — 손으로 ⊕ 를 끌어 다른 카드 위에 멈춘 것처럼 (빈 값 = 손 뗌)
+            let ab = (vp.testLink ?? "").split(separator: ",").map(String.init)
+            guard ab.count == 2, let a = store.nodes.first(where: { $0.id.hasPrefix(ab[0]) }),
+                  let b = store.nodes.first(where: { $0.id.hasPrefix(ab[1]) }) else { linking = nil; return }
+            linking = LinkDrag(from: a.id, to: b.point, target: b.id)
+        }
         .onChange(of: store.nodes.isEmpty) { vp.fitIfNeeded() }
         .onChange(of: store.selection) {
             if case .node(let id) = store.selection { vp.reveal(id) }
@@ -325,6 +359,7 @@ struct GraphCanvas: View {
                 store.flow(Link(src: src, dst: n.id), fs).map { (title: store.title(src), flow: $0) }
             },
             sends: !store.targets(n.id).isEmpty,
+            firstLink: store.links.isEmpty,
             onLinkChanged: { loc in
                 let p = toModel(loc)
                 linking = LinkDrag(from: n.id, to: p, target: store.nodeID(at: p, excluding: n.id))
@@ -422,6 +457,7 @@ struct NodeCard: View {
     let attention: Bool                // 이 대화의 터미널 탭에 안 읽은 알림 (파란 테두리)
     var incoming: [(title: String, flow: Flow)] = []   // 받는 맥락마다 전달 상태
     var sends = false                  // 맥락을 보내는 쪽 (그럴 때만 자기 요약 상태가 의미 있음)
+    var firstLink = false              // 아직 연결이 하나도 없음: ⊕ 를 늘 보여 준다 (처음 쓰는 사람이 찾아야 할 단 하나)
     let onLinkChanged: (CGPoint) -> Void
     let onLinkEnded: (CGPoint) -> Void
     @State private var hovering = false
@@ -455,7 +491,7 @@ struct NodeCard: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
 
-            if hovering || selected || targeted {
+            if hovering || selected || targeted || firstLink {
                 LinkHandle(onChanged: onLinkChanged, onEnded: onLinkEnded)
                     .padding(6)
             }
@@ -540,6 +576,63 @@ struct GhostCard: View {
         .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .onHover { hovering = $0 }
         .help(String(localized: "«\(space)» 공간에 있는 대화예요. 누르면 그 공간으로 가요 (우클릭: 이 공간에도 놓기)"))
+    }
+}
+
+/// 첫 연결 전 그래프 아래의 한 줄 안내 (카드가 하나면 하나 더 놓기, 둘 이상이면 ⊕ 로 잇기)
+struct LinkHint: View {
+    let count: Int
+    let hide: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(count < 2 ? String(localized: "대화를 하나 더 놓아 보세요 — 왼쪽 목록에서 끌어 오거나 새 대화(\("⌘T"))로 시작해요")
+                           : String(localized: "카드의 ⊕ 를 다른 카드로 끌어 이어 보세요 — 그 카드에 보내는 메시지에 처음 카드의 맥락이 같이 들어가요"))
+                .font(.system(size: 12))
+                .foregroundStyle(Ink.title)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(action: hide) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold))
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("이 안내 숨기기")
+            .accessibilityLabel("이 안내 숨기기")
+        }
+        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Ink.ring))
+        .frame(maxWidth: 520)
+    }
+}
+
+/// 잇는 중 포인터 옆의 말: 놓을 카드가 정해지면 강조색 테두리
+struct LinkLabel: View {
+    let text: String
+    let on: Bool
+    let at: CGPoint
+    let size: CGSize
+    @State private var box = CGSize(width: 300, height: 28)
+
+    var body: some View {
+        // PeekLayer 처럼: 판 크기의 틀 안에서 offset (판 밖으로 나가지 않게 잰 크기로 당긴다)
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(on ? Ink.title : Ink.meta)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(Ink.card, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(on ? Color.accentColor : Ink.ringHover, lineWidth: on ? 1.5 : 1))
+            .background(GeometryReader { g in Color.clear.onAppear { box = g.size }.onChange(of: g.size) { box = g.size } })
+            .shadow(color: .black.opacity(0.22), radius: 12, y: 6)
+            .frame(maxWidth: 300, alignment: .leading)
+            .fixedSize()
+            .offset(x: max(8, min(at.x + 14, size.width - box.width - 8)), y: max(8, min(at.y + 18, size.height - box.height - 8)))
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

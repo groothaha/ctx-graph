@@ -26,6 +26,8 @@ final class CanvasViewport: ObservableObject {
     /// '대화 찾아서 추가…' 창 (놓을 그래프 좌표)
     struct AddTarget: Identifiable { let id = UUID(); let point: CGPoint }
     @Published var addTarget: AddTarget?
+    /// 시험 전용: linkdrag:<앞>,<뒤> (GraphCanvas 가 잇는 중 화면을 그린다)
+    @Published var testLink: String?
 
     func menuWorldPoint() -> CGPoint {
         toWorld(menuPoint ?? CGPoint(x: size.width / 2, y: size.height / 2))
@@ -38,8 +40,20 @@ final class CanvasViewport: ObservableObject {
 
     func resize(_ s: CGSize) {
         guard s != size else { return }
+        // 터미널 패널이 열리거나 창이 줄었다: 카드가 전부 보이고 있었다면 계속 전부 보이게
+        let keep = size.width > 0 && allInView()
         size = s
-        fitIfNeeded()
+        if keep && !allInView() { fit() } else { fitIfNeeded() }
+    }
+
+    /// 지금 공간의 카드가 전부 화면 안에 있다
+    func allInView() -> Bool {
+        guard size.width > 0, let store, !store.nodes.isEmpty else { return false }
+        let view = CGRect(origin: .zero, size: size).insetBy(dx: -0.5, dy: -0.5)
+        return store.nodes.allSatisfy { n in
+            let f = n.frame
+            return view.contains(CGRect(origin: toScreen(f.origin), size: CGSize(width: f.width * zoom, height: f.height * zoom)))
+        }
     }
 
     /// 사용자가 직접 화면을 만졌다 (이후로는 자동으로 맞추지 않음)

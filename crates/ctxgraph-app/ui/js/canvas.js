@@ -50,11 +50,15 @@ export function mountCanvas(root, changed) {
       <div id="handles"></div>
     </div>
     <div id="peek" role="tooltip" hidden></div>
+    <div id="link-label" aria-hidden="true" hidden></div>
+    <div id="hint" hidden></div>
     <div id="announce" class="sr-only" aria-live="polite"></div>
     <div id="empty" hidden></div>
     <div id="notices" aria-live="polite"></div>
     <div id="inspector" role="complementary" aria-label="${esc(t("인스펙터"))}" hidden></div>
     <div id="zoom">
+      <button class="sb" data-side aria-expanded="false" aria-controls="sidebar" aria-label="${esc(t("대화 목록"))}" title="${esc(t("대화 목록 — 창이 좁아서 숨겨졌어요"))}">${icon("sidebarLeft")}</button>
+      <span class="div sb"></span>
       <button class="s" data-zoom="-1" aria-label="${esc(t("축소"))}" title="${esc(t("축소 (⌥⌘−) — 스크롤해도 돼요"))}">${icon("minus")}</button>
       <button class="z" data-zoom="reset" title="${esc(t("100%로 (⌥⌘1)"))}"></button>
       <button class="s" data-zoom="1" aria-label="${esc(t("확대"))}" title="${esc(t("확대 (⌥⌘=) — 스크롤해도 돼요"))}">${icon("plus")}</button>
@@ -68,6 +72,7 @@ export function mountCanvas(root, changed) {
     sweeps: root.querySelector("#sweeps"), rings: root.querySelector("#rings"), peek: root.querySelector("#peek"),
     announce: root.querySelector("#announce"),
     tags: root.querySelector("#tags"), agents: root.querySelector("#agents"), empty: root.querySelector("#empty"),
+    hint: root.querySelector("#hint"), linkLabel: root.querySelector("#link-label"),
     preview: root.querySelector("#preview"), handles: root.querySelector("#handles"), dropCard: root.querySelector("#drop-card"),
     notices: root.querySelector("#notices"), zoomLabel: root.querySelector("#zoom .z"),
   };
@@ -82,8 +87,11 @@ export function mountCanvas(root, changed) {
   new ResizeObserver(() => {
     const r = root.getBoundingClientRect();
     if (r.width === vp.size.w && r.height === vp.size.h) return;
+    // the terminal pane opened, or the window shrank: if every card was on screen, keep it that way
+    const keep = vp.size.w > 0 && allInView();
     vp.size = { w: r.width, h: r.height };
-    if (vp.needsFit && S.nodes.length) fit(); else applyView();
+    root.classList.toggle("narrow", r.width < 720);
+    if (vp.needsFit && S.nodes.length || keep && !allInView()) fit(); else applyView();
   }).observe(root);
   bindPointer(root);
 }
@@ -109,6 +117,15 @@ export function setZoom(z, at) {
   applyView();
 }
 export const step = d => setZoom(vp.zoom * (d > 0 ? 1.25 : 1 / 1.25));
+/** every card on the current workspace is fully on screen */
+export function allInView() {
+  if (!S.nodes.length || !vp.size.w) return false;
+  return S.nodes.every(n => {
+    const f = frameAt(n), x = f.x * vp.zoom + vp.pan.x, y = f.y * vp.zoom + vp.pan.y;
+    return x >= -0.5 && y >= -0.5 && x + f.w * vp.zoom <= vp.size.w + 0.5 && y + f.h * vp.zoom <= vp.size.h + 0.5;
+  });
+}
+
 export function fit() {
   if (!vp.size.w || !vp.size.h) return;
   const fs = [...S.nodes.map(frameAt), ...S.ghosts.map(frameAt)];
@@ -196,7 +213,7 @@ const center = id => { const n = S.hereIndex.get(id); return n ? { x: n.x, y: n.
 function bindPointer(root) {
   root.addEventListener("pointerdown", e => {
     hidePeek();
-    if (e.button !== 0 || e.ctrlKey && isMac || e.target.closest("#zoom, #inspector, #notices, .onboarding")) return;
+    if (e.button !== 0 || e.ctrlKey && isMac || e.target.closest("#zoom, #inspector, #notices, #hint, .onboarding")) return;
     const base = { x: e.clientX, y: e.clientY, moved: false, id: e.pointerId };
     const end = e.target.closest("[data-end]"), lh = e.target.closest("[data-link]"), card = e.target.closest("[data-node]");
     const l = end && S.links.find(x => x.id === end.dataset.lid);
@@ -250,6 +267,7 @@ function bindPointer(root) {
     drag = null;
     root.classList.remove("panning", "dragging", "linking");
     el.preview.innerHTML = "";
+    el.linkLabel.hidden = true;
     if (e.type === "pointercancel") {
       if (d.kind === "card" && d.moved) { const n = S.hereIndex.get(d.nid); if (n) { n.x = d.origin.x; n.y = d.origin.y; } }
       if (d.moved && d.kind !== "pan") render();
@@ -273,7 +291,7 @@ function bindPointer(root) {
     // text keeps the system menu (copy); everything else on the graph gets ours
     if (e.target.closest("#inspector, input, textarea")) return;
     e.preventDefault();
-    if (drag || e.target.closest("#zoom, #notices, .onboarding, [data-agents], [data-more]")) return;
+    if (drag || e.target.closest("#zoom, #notices, #hint, .onboarding, [data-agents], [data-more]")) return;
     const fromKeys = !e.clientX && !e.clientY;
     const r = e.target.getBoundingClientRect?.(), at = fromKeys && r ? { x: r.left + 12, y: r.bottom - 4 } : null;
     const chip = e.target.closest("[data-agent]");
@@ -387,7 +405,7 @@ function nearestEdge(p, hereOnly = false) {
 function hover(e) {
   if (e.pointerType === "touch" || e.buttons) return;
   const t0 = e.target;
-  if (t0.closest?.("[data-node], [data-ghost], [data-agent], [data-agents], [data-more], #handles, #inspector, #zoom, #notices, #empty")) {
+  if (t0.closest?.("[data-node], [data-ghost], [data-agent], [data-agents], [data-more], #handles, #inspector, #zoom, #notices, #hint, #empty")) {
     if (!peek.byFocus) hidePeek();
     return;
   }
@@ -574,6 +592,24 @@ function drawPreview() {
   const start = snapA ? edgePoint(b, a, 2) : a, tip = snapB ? edgePoint(a, b, 0) : b;
   el.preview.innerHTML = `<path d="M${start.x} ${start.y}L${tip.x} ${tip.y}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 4"/>` +
     pin(tip, false, "var(--accent)");
+  linkLabel(d);
+}
+
+/** while linking, say which way context will go (the 6.5px pin alone doesn't), next to the pointer, at screen size */
+function linkLabel(d) {
+  const to = d.target;
+  const src = d.kind === "link" ? d.from : d.end === "tail" ? to : d.link.src;
+  const dst = d.kind === "link" ? to : d.end === "head" ? to : d.link.dst;
+  const text = to ? t("«%@» 의 맥락이 «%@» 에 들어가요", title(src), title(dst))
+    : d.kind === "link" ? t("다른 카드에 놓으면 이어져요") : t("다른 카드에 놓으면 화살표가 옮겨가요");
+  const L = el.linkLabel;
+  if (L.textContent !== text) L.textContent = text;
+  L.classList.toggle("on", !!to);
+  L.hidden = false;
+  const sx = d.point.x * vp.zoom + vp.pan.x, sy = d.point.y * vp.zoom + vp.pan.y;
+  const w = L.offsetWidth, h = L.offsetHeight;
+  L.style.left = `${Math.max(8, Math.min(sx + 14, vp.size.w - w - 8))}px`;
+  L.style.top = `${Math.max(8, Math.min(sy + 18, vp.size.h - h - 8))}px`;
 }
 
 /** a conversation dragged from the list: over the graph, a card shows where it lands. Returns that world point. */
@@ -665,11 +701,25 @@ export function render() {
   el.empty.hidden = S.nodes.length > 0 || S.ghosts.length > 0;
   // written only when it changes, so a focused button keeps its focus through the 2 s refresh
   if (!el.empty.hidden) setHTML(el.empty, onboardingHTML(!!drop));
+  // until the first link: ⊕ stays on every card, and a tip at the bottom says what to do next (× hides it for good)
+  const first = S.nodes.length > 0 && !S.links.length;
+  el.root.classList.toggle("nolinks", first);
+  const tip = first && S.settings.link_hint !== "off" ? hintHTML() : "";
+  el.hint.hidden = !tip;
+  if (tip) setHTML(el.hint, tip);
   if (vp.needsFit && S.nodes.length && vp.size.w) fit(); else applyView();
   if (keep) {
     const attr = keep[0] === "agents" ? "data-agents" : `data-${keep[0]}`;
     [...el.world.querySelectorAll(`[${attr}][tabindex]`)].find(x => x.getAttribute(attr) === keep[1])?.focus({ preventScroll: true });
   }
+}
+
+function hintHTML() {
+  const text = S.nodes.length < 2
+    ? t("대화를 하나 더 놓아 보세요 — 왼쪽 목록에서 끌어 오거나 새 대화(%@)로 시작해요", isMac ? "⌘T" : "Ctrl+T")
+    : t("카드의 ⊕ 를 다른 카드로 끌어 이어 보세요 — 그 카드에 보내는 메시지에 처음 카드의 맥락이 같이 들어가요");
+  const x = t("이 안내 숨기기");
+  return `<div class="hint-bar"><span>${esc(text)}</span><button type="button" class="x" data-act="hint-off" aria-label="${esc(x)}" title="${esc(x)}">${icon("close")}</button></div>`;
 }
 
 /** the selected arrow's two ends: drag one onto another card to change who sends or receives (EndpointHandle) */

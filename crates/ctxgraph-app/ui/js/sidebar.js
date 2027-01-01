@@ -24,6 +24,7 @@ export function mountSidebar(root, on) {
   el.list.addEventListener("click", e => {
     if (dragged) { dragged = false; return; }
     if (e.target.closest('[data-act="newspace"]')) return createSpaceAsk();
+    if (e.target.closest('[data-act="newconv"]')) return actions.newConversation?.();
     const sp = e.target.closest("[data-space]");
     if (sp) return actions.space(sp.dataset.space);
     const row = e.target.closest("[data-session]");
@@ -113,7 +114,10 @@ export function renderSidebar(scanning = false) {
   }
   const list = filtered();
   const usual = usualCwd(S.sessions.slice(0, 300).map(s => s.cwd));
-  h += `<div class="sec-head">${esc(query.trim() ? t("검색 결과 %lld개", list.length) : t("대화"))}</div>`;
+  const nc = t("새 대화");
+  h += query.trim() ? `<div class="sec-head">${esc(t("검색 결과 %lld개", list.length))}</div>`
+    : `<div class="sec-head"><span>${esc(t("대화"))}</span><button type="button" class="sec-new" data-act="newconv"
+      title="${esc(`${nc} (${isMac ? "⌘T" : "Ctrl+T"})`)}">${icon("compose")}${esc(nc)}</button></div>`;
   for (const s of list) {
     const id = s.session_id, elsewhere = otherSpaceName(id), here = isHere(id);
     const folder = s.cwd != null && s.cwd !== usual ? shortPath(s.cwd) : null;

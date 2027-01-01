@@ -31,6 +31,8 @@ const P = {
   search: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/>',
   close: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
   sidebarRight: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M9.5 3v10"/>',
+  sidebarLeft: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M6.5 3v10"/>',
+  compose: '<path d="M7.5 3H4a1.5 1.5 0 0 0-1.5 1.5v7.5A1.5 1.5 0 0 0 4 13.5h7.5A1.5 1.5 0 0 0 13 12V8.5"/><path d="m11.6 2.4 2 2L8 10H6V8z"/>',
   moon: '<path d="M12.5 9.6A5 5 0 0 1 6.4 3.5a5 5 0 1 0 6.1 6.1z"/>',
   sliders: '<path d="M3 4.5h6M12 4.5h1M3 11.5h1M7 11.5h6"/><circle cx="10.5" cy="4.5" r="1.5"/><circle cx="5.5" cy="11.5" r="1.5"/>',
   reload: '<path d="M13 8a5 5 0 1 1-1.5-3.6M13 3v3h-3"/>',

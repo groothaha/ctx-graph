@@ -111,10 +111,11 @@ fn apply(con: &rusqlite::Connection, op: &Value) -> Result<Value, String> {
 }
 
 /// Settings the page may write: the Mac app's Settings window (sleep_idle_hours comes with auto-sleep)
-pub const SETTINGS: [&str; 13] = [
+pub const SETTINGS: [&str; 14] = [
     "show_agents", "agents_webfetch", "experimental", "skip_permissions", "default_model", "summary_model",
     "term_font", "term_face", "or_small", "or_vision", "custom_base_url", "sleep_idle_hours",
     "update_check", // this app only: "0" = don't look for updates by itself (the Mac app has no updater)
+    "link_hint",    // "off" = the first-run tip was closed (both apps)
 ];
 
 fn i(op: &Value, k: &str) -> Result<i64, String> {

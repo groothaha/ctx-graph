@@ -547,6 +547,58 @@ jobs:
               assert before[t] == after[t], (t, before[t], after[t])                             # exactly as they were
           print("rows:", {t: len(v) for t, v in after.items()}, "ok")
           PY
+      - name: A first-time user is shown the next step
+        # the demo graph without its arrows: ⊕ shows on every card, a tip says what to do, New Conversation is in the list.
+        # Opening the terminal pane keeps every card on screen. Dragging Backend API's ⊕ over Frontend says which way
+        # context will go; letting go links them (in the data), and the tip and the always-on ⊕ go away. × on the tip is
+        # saved: a later start with no arrows keeps ⊕ but not the tip
+        timeout-minutes: 5
+        run: |
+          EXT=; [ "$RUNNER_OS" = Windows ] && EXT=.exe
+          APP="$GITHUB_WORKSPACE/crates/ctxgraph-app/target/release/ctxgraph-app$EXT"
+          CLI="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/ctxgraph$EXT"
+          D="$RUNNER_TEMP/first"
+          CTXGRAPH_BIN="$CLI" python tools/demo_graph.py "$D" --lang en
+          nolinks() { python - "$D" <<'PY'
+          import sqlite3, sys
+          con = sqlite3.connect(sys.argv[1] + "/data/graph.sqlite")
+          con.execute("DELETE FROM links"); con.execute("DELETE FROM injections"); con.commit()
+          PY
+          }
+          nolinks
+          export HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" CTXGRAPH_LANG=en
+          RUN=()
+          if [ "$RUNNER_OS" = Linux ]; then RUN=(xvfb-run -a); export WEBKIT_DISABLE_DMABUF_RENDERER=1; fi
+          I=d0a1b2c3-0000-4000-8000-00000000000
+          A="wait:4000;;look:start;;pane:on;;wait:1500;;look:pane;;pane:off;;wait:1000"
+          A="$A;;linkdrag:${I}1|${I}3;;wait:300;;look:dragging;;linkdrop;;wait:2500;;look:linked;;dump"
+          CTXGRAPH_TEST_DUMP="$D/d1.json" CTXGRAPH_TEST_ACTIONS="$A" "${RUN[@]}" "$APP"
+          nolinks
+          CTXGRAPH_TEST_DUMP="$D/d2.json" CTXGRAPH_TEST_ACTIONS="wait:4000;;press:#hint [data-act=\"hint-off\"];;wait:1000;;look:closed;;dump" "${RUN[@]}" "$APP"
+          CTXGRAPH_TEST_DUMP="$D/d3.json" CTXGRAPH_TEST_ACTIONS="wait:4000;;look:again;;dump" "${RUN[@]}" "$APP"
+          python - "$D" <<'PY'
+          import json, os, sys
+          D = sys.argv[1]
+          d1, d2, d3 = (json.load(open(os.path.join(D, f"d{i}.json"), encoding="utf-8")) for i in (1, 2, 3))
+          keys = ("hint", "handles", "linkLabel", "inView", "pane", "newConv")
+          for d in (d1, d2, d3):
+              print(json.dumps({k: {x: v[x] for x in keys} for k, v in d["looks"].items()}, ensure_ascii=False, indent=1))
+              assert d["errors"] == [], d["errors"]
+          L = d1["looks"]
+          s, p, g, k = L["start"], L["pane"], L["dragging"], L["linked"]
+          assert s["hint"] and "Drag ⊕ from one card onto another" in s["hint"], s["hint"]
+          assert len(s["handles"]) == 4 and all(o == "1" for o in s["handles"]), s["handles"]     # ⊕ without hovering
+          assert s["newConv"] and "New Conversation" in s["newConv"], s["newConv"]
+          assert s["inView"] and p["pane"] and p["inView"], (s["inView"], p["pane"], p["inView"]) # pane open, all cards shown
+          assert g["linkLabel"] == "«Backend API»'s context goes into «Frontend»", g["linkLabel"]
+          assert "0001>0003" in d1["graph"]["links"], d1["graph"]["links"]                        # letting go linked them
+          assert k["hint"] is None and k["linkLabel"] is None, (k["hint"], k["linkLabel"])
+          assert not any(o == "1" for o in k["handles"]), k["handles"]                             # ⊕ back to hover-only
+          assert d2["looks"]["closed"]["hint"] is None, d2["looks"]["closed"]["hint"]
+          a = d3["looks"]["again"]
+          assert a["hint"] is None and all(o == "1" for o in a["handles"]), (a["hint"], a["handles"])
+          print("first run ok")
+          PY
       - name: Same edits as the Mac app give the same rows
         # the Mac app (a test build) and this app run one sequence of edits on two copies of the demo graph
         if: runner.os == 'macOS'

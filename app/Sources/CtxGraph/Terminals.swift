@@ -1294,6 +1294,8 @@ final class TerminalManager: NSObject, ObservableObject {
                     }
                 case "removenode": if let n = store?.allNodes.first(where: { $0.id.hasPrefix(arg) }) { store?.removeNode(n.id) }
                 case "undo": store?.undoLast()
+                case "linkdrag": CanvasViewport.shared.testLink = arg
+                case "linkdrop": CanvasViewport.shared.testLink = nil
                 case "delspace": if let sp = store?.spaces.first(where: { $0.name == arg }) { store?.deleteSpace(sp.id) }
                 case "open": if let n = store?.allNodes.first(where: { $0.id.hasPrefix(arg) }) { open(n.id) }
                 case "horizontal": vertical = false

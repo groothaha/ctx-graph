@@ -4,7 +4,7 @@ import { env as fmtEnv, ago, esc } from "./fmt.js";
 import { S, setSnapshot, setSessions, switchSpace, reveal, spaceName, flow, title, sessionTitle, otherSpaceName, isHere,
          MOTION, simulateArrival, linkId } from "./store.js";
 import { mountCanvas, render, fitTexts, fit, step, setZoom, spaceChanged, revealCard, setNotices, dragging, menuPoint, vp,
-         playArrivals, announce, peekText, hoverLine, motionDump } from "./canvas.js";
+         playArrivals, announce, peekText, hoverLine, motionDump, allInView } from "./canvas.js";
 import { mountSidebar, renderSidebar, focusSearch, bindRowKeys } from "./sidebar.js";
 import { mountInspector, renderInspector } from "./inspector.js";
 import { mountSetup, hookNotices, act as setupAct, setupDump } from "./setup.js";
@@ -155,6 +155,16 @@ function openInTerminal(id, model) {
   requestAnimationFrame(() => requestAnimationFrame(() => revealCard(id)));
 }
 
+/** the conversation list over the graph, when the window is too narrow for it beside the terminals */
+function side(open) {
+  const app = document.getElementById("app"), was = app.classList.contains("side-open");
+  const now = open ?? !was;
+  if (now === was) return;
+  app.classList.toggle("side-open", now);
+  document.querySelector("[data-side]")?.setAttribute("aria-expanded", String(now));
+  if (now) document.querySelector("#sidebar input")?.focus();
+}
+
 /** a new conversation (⌘T, menus): its card first, then Claude Code in a tab */
 async function newConversation(o = {}) {
   if (!canTerm()) return showNotice(t("미리보기에서는 터미널을 열 수 없어요"));
@@ -208,7 +218,10 @@ async function start() {
   document.documentElement.lang = LANG;
   fmtEnv.home = info.home ?? "";
   fmtEnv.sep = info.sep ?? "/";
-  mountSidebar(document.getElementById("sidebar"), { space: goSpace, reveal: goNode, settings: openSettings });
+  // in a narrow window the list is a drawer over the graph: anything chosen in it closes it
+  const closing = f => (...x) => { side(false); return f(...x); };
+  mountSidebar(document.getElementById("sidebar"), { space: closing(goSpace), reveal: closing(goNode), settings: closing(openSettings),
+                                                     newConversation: closing(newConversation) });
   mountMenus(invoke);
   E.mountEdits(invoke, {
     refresh: poll, notice: showNotice, changed: draw, space: goSpace, reveal: goNode, fit,
@@ -220,8 +233,10 @@ async function start() {
   mountUpdates(invoke, info, { changed: () => draw(), notice: showNotice });
   // buttons in the start guide and in notices
   document.getElementById("graph").addEventListener("click", e => {
-    const b = e.target.closest("#empty [data-act], #notices [data-act]");
+    if (e.target.closest("[data-side]")) { side(); return; }
+    const b = e.target.closest("#empty [data-act], #notices [data-act], #hint [data-act]");
     if (b?.dataset.act === "undo") { notice = null; E.undo(); return; }
+    if (b?.dataset.act === "hint-off") { E.hideHint(); return; }
     if (b && !b.disabled) setupAct(b);
   });
   bindRowKeys();
@@ -243,7 +258,15 @@ async function start() {
     restored: () => { if (actions) runTestActions(actions, () => invoke("test_dump", { text: testDump() })); },
   });
 
+  document.addEventListener("pointerdown", e => {
+    if (document.getElementById("app").classList.contains("side-open") && !e.target.closest?.("#sidebar, [data-side]")) side(false);
+  }, true);
   document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && document.getElementById("app").classList.contains("side-open")) {
+      side(false);
+      document.querySelector("[data-side]")?.focus();
+      return;
+    }
     // a dialog (Settings) owns the keyboard: Escape closes it, the graph's shortcuts wait
     if (document.querySelector("dialog[open]")) return;
     // terminal text size: ⌘= ⌘− ⌘0 (Ctrl elsewhere, where the terminal hands these keys on); graph zoom adds ⌥
@@ -254,7 +277,7 @@ async function start() {
     // in a terminal every key belongs to the program, except ⌘ shortcuts on a Mac
     if (e.target.closest?.(".xterm") && !e.metaKey) return;
     const mod = e.metaKey || e.ctrlKey, typing = e.target.closest?.("input, textarea");
-    if (mod && !e.shiftKey && e.key.toLowerCase() === "j") { e.preventDefault(); togglePane(); return; }
+    if (mod && !e.shiftKey && e.key.toLowerCase() === "j") { e.preventDefault(); side(false); togglePane(); return; }
     if (mod && e.key === ",") { e.preventDefault(); openSettings(); return; }
     if (mod && e.key === "Enter" && S.selection?.kind === "node") { e.preventDefault(); openInTerminal(S.selection.id); return; }
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") { e.preventDefault(); newConversation(); return; }
@@ -372,7 +395,14 @@ async function testStep(cmd, arg) {
     case "look": looks[arg] = { peek: peekText(), bar: barText(), ...motionDump(), arrivals: [...arrivalsSeen],
                                 tags: [...document.querySelectorAll(".tag")].map(c => c.innerText),
                                 stages: Object.fromEntries(S.visibleLinks.map(l => [`${l.src.slice(-4)}>${l.dst.slice(-4)}`, flow(l)?.stage ?? null])),
-                                notices: [...document.querySelectorAll("#notices .notice")].map(n => n.innerText) }; return true;
+                                notices: [...document.querySelectorAll("#notices .notice")].map(n => n.innerText),
+                                hint: document.getElementById("hint").hidden ? null : document.getElementById("hint").innerText,
+                                handles: [...document.querySelectorAll(".card .lh")].map(h => getComputedStyle(h).opacity),
+                                linkLabel: document.getElementById("link-label").hidden ? null : document.getElementById("link-label").innerText,
+                                inView: allInView(), pane: !document.getElementById("terms").hidden,
+                                newConv: document.querySelector('#sidebar [data-act="newconv"]')?.innerText ?? null }; return true;
+    case "pane": togglePane(arg !== "off"); return true;
+    case "linkdrag": case "linkdrop": return linkDrag(cmd, a);
     case "selectedge": { const l = S.links.find(x => x.src.startsWith(a[0]) && x.dst.startsWith(a[1])); S.selection = l ? { kind: "edge", id: l.id } : null; draw(); return true; }
     case "fill": {   // fill:<selector>|<text> — type into a field (or choose in a list), then leave it
       const i = document.querySelector(a[0]);
@@ -451,6 +481,29 @@ const looks = {};
 const pageErrors = [];
 addEventListener("error", e => pageErrors.push(`${e.message} (${e.filename?.split("/").pop()}:${e.lineno})`));
 addEventListener("unhandledrejection", e => pageErrors.push(`unhandled: ${e.reason?.stack ?? e.reason}`));
+
+/** linkdrag:<a>|<b> — press a card's ⊕ and hold it over another card (as a hand would); linkdrop lets go there */
+let held = null;
+function linkDrag(cmd, a) {
+  const graph = document.getElementById("graph");
+  const fire = (type, el, x, y) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, button: 0, buttons: 1,
+                                                                             isPrimary: true, clientX: x, clientY: y }));
+  if (cmd === "linkdrop") {
+    if (!held) return false;
+    fire("pointerup", graph, held.x, held.y);
+    held = null;
+    return true;
+  }
+  const card = id => document.querySelector(`.card[data-node^="${CSS.escape(id)}"]`);
+  const h = card(a[0])?.querySelector(".lh"), to = card(a[1]);
+  if (!h || !to) return false;
+  const r = h.getBoundingClientRect(), q = to.getBoundingClientRect();
+  held = { x: q.left + q.width / 2, y: q.top + q.height / 2 };
+  fire("pointerdown", h, r.left + r.width / 2, r.top + r.height / 2);
+  fire("pointermove", graph, (r.left + held.x) / 2, (r.top + held.y) / 2);
+  fire("pointermove", graph, held.x, held.y);
+  return true;
+}
 
 function testDump() {
   const q = s => document.querySelectorAll(s).length;

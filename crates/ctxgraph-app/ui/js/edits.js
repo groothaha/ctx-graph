@@ -305,6 +305,13 @@ function removed(rows, text) {
 
 export const canUndo = () => undos.length > 0;
 
+/** × on the first-run tip: it doesn't come back (the Mac app reads the same setting) */
+export async function hideHint() {
+  S.settings.link_hint = "off";
+  on.changed?.();
+  await run([{ op: "setting", key: "link_hint", value: "off" }]);
+}
+
 export async function undo() {
   const u = undos.pop();
   if (!u) return false;

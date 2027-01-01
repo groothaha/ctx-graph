@@ -118,6 +118,13 @@ svg.icon.fill { fill: currentColor; stroke: none; }
 @media (max-width: 1040px) {
   #app.with-terms { grid-template-columns: 0 minmax(240px, 1fr) 5px minmax(320px, var(--tw, 50%)); }
   #app.with-terms #sidebar { visibility: hidden; }
+  /* …and a button by the zoom controls brings it over the graph (it stays in its 0-wide column, so nothing reflows) */
+  #app.with-terms #zoom .sb { display: grid; }
+  #app.with-terms #zoom span.sb { display: block; }
+  #app.with-terms.side-open #sidebar {
+    visibility: visible; position: relative; z-index: 40; width: 280px;
+    box-shadow: 0 0 0 0.5px var(--separator), 0 18px 50px rgba(0, 0, 0, 0.28);
+  }
 }
 #app.dragging { -webkit-user-select: none; user-select: none; cursor: col-resize; }
 
@@ -154,7 +161,14 @@ svg.icon.fill { fill: currentColor; stroke: none; }
 .space-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .space-row .count { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .space-row.drop { background: var(--accent-14); box-shadow: inset 0 0 0 1.5px var(--accent); }
-.sec-head span { flex: 1; }
+.sec-head > span { flex: 1; }
+.sec-new {
+  display: inline-flex; align-items: center; gap: 4px; height: 20px; margin: -2px -2px -2px 0; padding: 0 6px; border: 0;
+  border-radius: 5px; background: none; color: var(--accent); font: inherit; cursor: pointer;
+}
+.sec-new:hover { background: var(--fill-2); }
+.sec-new:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+.sec-new .icon { width: 12px; height: 12px; }
 .sec-add {
   display: grid; place-items: center; width: 20px; height: 20px; margin: -2px -2px -2px 0; padding: 0; border: 0;
   border-radius: 5px; background: none; color: var(--text-2); cursor: pointer;
@@ -202,7 +216,8 @@ body.list-drag, body.list-drag * { cursor: copy !important; user-select: none; }
   border-radius: 5px; background: var(--basin); box-shadow: inset 0 0 0 1px var(--ring-hover); color: var(--meta);
   opacity: 0; pointer-events: none; cursor: crosshair;
 }
-.card:hover .lh, .card.selected .lh, .card.targeted .lh { opacity: 1; pointer-events: auto; }
+/* until the first link exists, ⊕ is always there: it is the one thing a newcomer has to find */
+.card:hover .lh, .card.selected .lh, .card.targeted .lh, .nolinks .card .lh { opacity: 1; pointer-events: auto; }
 .card .lh:hover { background: var(--accent); box-shadow: none; color: #fff; }
 .card .lh .icon { width: 10px; height: 10px; stroke-width: 2.6; }
 .dragging, .dragging * { cursor: grabbing !important; }
@@ -269,6 +284,28 @@ path.moving { animation: march 0.4s linear infinite; }
   box-shadow: inset 0 0 0 1px var(--ring-hover), 0 6px 24px rgba(0, 0, 0, 0.22);
 }
 @keyframes peek-in { from { opacity: 0; } }
+/* which way context will go, next to the pointer while linking; screen-sized, so it reads at any zoom */
+#link-label {
+  position: absolute; z-index: 31; max-width: 300px; padding: 5px 9px; pointer-events: none;
+  background: var(--card); border-radius: 6px; color: var(--text-2); font-size: 12px; line-height: 1.35;
+  box-shadow: inset 0 0 0 1px var(--ring-hover), 0 6px 24px rgba(0, 0, 0, 0.22);
+}
+#link-label.on { color: var(--title); box-shadow: inset 0 0 0 1.5px var(--accent), 0 6px 24px rgba(0, 0, 0, 0.22); }
+/* first-run tip: centered between the zoom controls and the right edge; above them when the graph is narrow */
+#hint { position: absolute; left: 150px; right: 150px; bottom: 12px; display: flex; justify-content: center; pointer-events: none; }
+.narrow #hint { left: 12px; right: 12px; bottom: 48px; }
+.hint-bar {
+  pointer-events: auto; display: flex; align-items: center; gap: 8px; max-width: 520px; padding: 6px 6px 6px 14px;
+  border-radius: 8px; background: var(--material); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  box-shadow: inset 0 0 0 1px var(--ring); color: var(--title); font-size: 12px; line-height: 1.4; text-wrap: pretty;
+}
+.hint-bar .x {
+  flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px;
+  background: none; color: var(--text-2); cursor: pointer;
+}
+.hint-bar .x:hover { background: var(--fill-2); color: var(--text); }
+.hint-bar .x:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+.hint-bar .x .icon { width: 11px; height: 11px; }
 @media (prefers-reduced-motion: no-preference) { #peek { animation: peek-in 0.12s ease-out; } }
 #peek .pk-h { display: flex; gap: 5px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 #peek .pk-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -331,6 +368,8 @@ path.moving { animation: march 0.4s linear infinite; }
 #zoom .z { width: 42px; font-variant-numeric: tabular-nums; }
 #zoom .s { width: 28px; }
 #zoom .f { width: 30px; }
+#zoom .sb { display: none; }
+#zoom button.sb { width: 30px; }
 #zoom .div { width: 1px; height: 14px; background: var(--separator); }
 
 /* notices (top center) */
