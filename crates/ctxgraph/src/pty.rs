@@ -1086,10 +1086,11 @@ fn spawn_holder(sock: &Path, l: &Launch) -> io::Result<()> {
     if let Some(d) = l.cwd {
         cmd.current_dir(d);
     }
-    if let Some(env) = l.env {
-        cmd.env_clear();
-        cmd.envs(env.iter().map(|(k, v)| (k, v)));
-    }
+    cmd.env_clear();
+    match l.env {
+        Some(env) => cmd.envs(env.iter().map(|(k, v)| (k, v))),
+        None => cmd.envs(crate::procs::host_env()),
+    };
     let log = sock.parent().and_then(|d| std::fs::OpenOptions::new().create(true).append(true).open(d.join("ctxpty.log")).ok());
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log.map(Stdio::from).unwrap_or_else(Stdio::null));
     #[cfg(unix)]
@@ -1316,7 +1317,7 @@ fn listening_ports(pids: &[u32]) -> HashMap<u32, Vec<u16>> {
     if !pids.is_empty() {
         let list = pids.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(",");
         let lsof = ["/usr/sbin/lsof", "/usr/bin/lsof"].into_iter().find(|p| Path::new(p).exists()).unwrap_or("lsof");
-        let out = Command::new(lsof).args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fpn", "-p", &list]).stderr(Stdio::null()).output();
+        let out = Command::new(lsof).env_clear().envs(crate::procs::host_env()).args(["-nP", "-a", "-iTCP", "-sTCP:LISTEN", "-Fpn", "-p", &list]).stderr(Stdio::null()).output();
         if let Ok(o) = out {
             let mut pid = None;
             for line in String::from_utf8_lossy(&o.stdout).lines() {

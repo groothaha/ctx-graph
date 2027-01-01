@@ -113,6 +113,8 @@ pub async fn reveal(path: String) -> Out<()> {
         c.arg(if p.is_file() { p.parent().unwrap_or(p) } else { p });
         c
     };
+    // the file manager is the user's program: not with an AppImage's libraries (procs::host_env)
+    c.env_clear().envs(ctxgraph::procs::host_env());
     c.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 

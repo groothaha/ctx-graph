@@ -10,6 +10,61 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// The environment the user's own programs should get. Inside an AppImage, the launcher (AppRun and its GTK hook)
+/// points PATH, LD_LIBRARY_PATH, PYTHONHOME, XDG_DATA_DIRS, GTK_*… into the image for the app's bundled libraries;
+/// a shell, `claude` or a browser started with those loads the wrong libraries (a newer system's `env` fails on the
+/// bundled libsystemd) or the wrong Python. So entries under $APPDIR leave every path list, variables pointing into
+/// it go, and so do the launcher's own (APPDIR, APPIMAGE, ARGV0, OWD). Anywhere else: the environment as it is.
+pub fn host_env() -> Vec<(OsString, OsString)> {
+    host_env_from(std::env::vars_os().collect())
+}
+
+/// One variable of [`host_env`]
+pub fn host_var(name: &str) -> Option<OsString> {
+    host_env().into_iter().find(|(k, _)| is_key(k, name)).map(|(_, v)| v)
+}
+
+const APPIMAGE_LISTS: [&str; 12] = [
+    "PATH", "LD_LIBRARY_PATH", "PYTHONPATH", "XDG_DATA_DIRS", "PERLLIB", "GSETTINGS_SCHEMA_DIR", "QT_PLUGIN_PATH",
+    "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SYSTEM_PATH_1_0", "GI_TYPELIB_PATH", "GTK_PATH", "GIO_EXTRA_MODULES",
+];
+
+fn host_env_from(vars: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
+    let get = |name: &str| vars.iter().find(|(k, _)| k == name).and_then(|(_, v)| v.to_str()).map(str::to_string);
+    let (Some(dir), Some(_)) = (get("APPDIR"), get("APPIMAGE")) else { return vars };
+    let dir = dir.trim_end_matches('/').to_string();
+    if dir.is_empty() {
+        return vars; // APPDIR=/ would match everything
+    }
+    let inside = |p: &str| p == dir || p.starts_with(&format!("{dir}/"));
+    let mut out = Vec::with_capacity(vars.len());
+    for (k, v) in vars {
+        let (Some(ks), Some(vs)) = (k.to_str(), v.to_str()) else {
+            out.push((k, v));
+            continue;
+        };
+        if ["APPDIR", "APPIMAGE", "ARGV0", "OWD"].contains(&ks) {
+            continue;
+        }
+        if APPIMAGE_LISTS.contains(&ks) {
+            let kept: Vec<&str> = vs.split(':').filter(|e| !e.is_empty() && !inside(e)).collect();
+            if !kept.is_empty() {
+                out.push((k, kept.join(":").into()));
+            }
+            continue;
+        }
+        // the GTK hook's theme: Adwaita light/dark by the desktop's color scheme, not the user's choice
+        if ks == "GTK_THEME" && (vs == "Adwaita:light" || vs == "Adwaita:dark") {
+            continue;
+        }
+        if vs.split(':').any(inside) {
+            continue;
+        }
+        out.push((k, v));
+    }
+    out
+}
+
 fn extra_dirs() -> Vec<PathBuf> {
     let mut v = vec![paths::home().join(".local").join("bin")];
     if cfg!(unix) {
@@ -35,7 +90,7 @@ pub fn claude_bin() -> Option<String> {
         // test instances: a fake claude
         return is_executable(Path::new(&forced)).then_some(forced);
     }
-    which("claude", &extended_path(std::env::var_os("PATH"))).map(|p| util::path_str(&p))
+    which("claude", &extended_path(host_var("PATH"))).map(|p| util::path_str(&p))
 }
 
 fn is_key(k: &OsString, name: &str) -> bool {
@@ -48,7 +103,7 @@ fn is_key(k: &OsString, name: &str) -> bool {
 pub fn clean_env() -> Vec<(OsString, OsString)> {
     let mut path = None;
     let mut env: Vec<(OsString, OsString)> = Vec::new();
-    for (k, v) in std::env::vars_os() {
+    for (k, v) in host_env() {
         let ks = k.to_string_lossy().to_string();
         if ks.starts_with("CLAUDE") || ks == "AI_AGENT" || is_key(&k, "CTXGRAPH_INTERNAL") {
             continue;
@@ -219,7 +274,7 @@ pub fn spawn_self(args: &[&str]) {
     let _ = std::fs::create_dir_all(paths::app_dir());
     let log = std::fs::OpenOptions::new().create(true).append(true).open(paths::log_path());
     let mut cmd = Command::new(exe);
-    cmd.args(args).stdin(Stdio::null());
+    cmd.args(args).env_clear().envs(host_env()).stdin(Stdio::null());
     match log {
         Ok(f) => {
             let f2 = f.try_clone().map(Stdio::from).unwrap_or_else(|_| Stdio::null());
@@ -251,5 +306,56 @@ pub fn spawn_self(args: &[&str]) {
             cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
             let _ = cmd.spawn();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+        pairs.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))).collect()
+    }
+
+    #[test]
+    fn appimage_launcher_variables_stay_out_of_child_programs() {
+        let m = "/tmp/.mount_CtxGrabC12";
+        // what AppRun (AppImageKit) and linuxdeploy-plugin-gtk.sh export, with the user's values appended
+        let got = host_env_from(env(&[
+            ("APPDIR", m),
+            ("APPIMAGE", "/home/u/Apps/CtxGraph_0.2.0_amd64.AppImage"),
+            ("ARGV0", "./CtxGraph_0.2.0_amd64.AppImage"),
+            ("OWD", "/home/u"),
+            ("PATH", &format!("{m}/usr/bin/:{m}/usr/sbin/:{m}/usr/games/:{m}/bin/:{m}/sbin/:/home/u/.local/bin:/usr/bin:/bin")),
+            ("LD_LIBRARY_PATH", &format!("{m}/usr/lib/:{m}/usr/lib/x86_64-linux-gnu/:{m}/lib/:")),
+            ("PYTHONHOME", &format!("{m}/usr/")),
+            ("PYTHONPATH", &format!("{m}/usr/share/pyshared/:/home/u/py")),
+            ("XDG_DATA_DIRS", &format!("{m}/usr/share/:{m}/usr/share:/usr/share:/usr/local/share")),
+            ("GTK_PATH", &format!("{m}//usr/lib/gtk-3.0")),
+            ("GDK_PIXBUF_MODULE_FILE", &format!("{m}//usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache")),
+            ("GTK_DATA_PREFIX", m),
+            ("GTK_THEME", "Adwaita:dark"),
+            ("HOME", "/home/u"),
+            ("APPIMAGE_EXTRACT_AND_RUN", "1"),
+            ("NOT_OURS", "/tmp/.mount_CtxGrabC12345/x"),
+        ]));
+        let want = env(&[
+            ("PATH", "/home/u/.local/bin:/usr/bin:/bin"),
+            ("PYTHONPATH", "/home/u/py"),
+            ("XDG_DATA_DIRS", "/usr/share:/usr/local/share"),
+            ("HOME", "/home/u"),
+            ("APPIMAGE_EXTRACT_AND_RUN", "1"),
+            ("NOT_OURS", "/tmp/.mount_CtxGrabC12345/x"),
+        ]);
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn outside_an_appimage_the_environment_is_unchanged() {
+        let e = env(&[("PATH", "/usr/bin:/bin"), ("LD_LIBRARY_PATH", "/opt/x/lib"), ("GTK_THEME", "Adwaita:dark")]);
+        assert_eq!(host_env_from(e.clone()), e);
+        // APPDIR alone (someone's own variable) isn't an AppImage
+        let e = env(&[("APPDIR", "/srv/app"), ("PATH", "/srv/app/bin:/usr/bin")]);
+        assert_eq!(host_env_from(e.clone()), e);
     }
 }

@@ -494,7 +494,8 @@ jobs:
           ACT="$ACT;;drag:row|$ALPHA|330|300;;wait:1500;;drag:row|$BETA|330|560;;wait:1500;;drag:link|$ALPHA|$BETA;;wait:1500"
           ACT="$ACT;;menu:node:$ALPHA|summarize;;wait:6000;;dump"
           ( export PATH="$P" HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" \
-                   CTXGRAPH_LANG=en CTXGRAPH_WINDOW_SIZE=1400x860 CTXGRAPH_TEST_DUMP="$D/gate.json" CTXGRAPH_TEST_ACTIONS="$ACT"
+                   CTXGRAPH_LANG=en CTXGRAPH_WINDOW_SIZE=1400x860 CTXGRAPH_TEST_DUMP="$D/gate.json" CTXGRAPH_TEST_ACTIONS="$ACT" \
+                   GATE_ENV_FILE="$D/claude-env.txt"
             "${RUN[@]}" "$APP" )
           python - "$D" "$CLI" "$ALPHA" "$BETA" <<'PY'
           import json, os, sqlite3, sys
@@ -514,6 +515,15 @@ jobs:
           assert set(nodes) == {alpha, beta}, nodes                 # both dragged onto the graph
           assert (alpha, beta) in links, links                      # Alpha's context goes to Beta
           assert "gate-marker-42" in (nodes[alpha] or ""), nodes   # summarized through claude -p
+          # what the app started claude with: the user's environment, nothing from an AppImage's launcher
+          # (LD_LIBRARY_PATH, PYTHONHOME … into the image — procs::host_env)
+          envf = os.path.join(D, "claude-env.txt")
+          if os.environ["KIND"] != "nsis":
+              got = open(envf, encoding="utf-8").read()
+              bad = [l for l in got.splitlines()
+                     if any(x in l for x in ("APPDIR=", "APPIMAGE=", "PYTHONHOME=", "appimage_extracted_", "/tmp/.mount_"))]
+              print("claude's environment:", len(got.splitlines()), "variables; from the AppImage:", bad)
+              assert not bad, bad
           s = json.load(open(os.path.join(D, "home", ".claude", "settings.json"), encoding="utf-8"))
           cmds = [h["command"] for ev in s["hooks"].values() for g in ev for h in g["hooks"]]
           print("hook commands", cmds)

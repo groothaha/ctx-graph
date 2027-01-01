@@ -3,12 +3,14 @@
 #   claude --version         a version line (the start guide checks Claude Code is there)
 #   claude agents --json     no conversations open in other terminals
 #   claude -p ...            the summarizer: reads the transcript prompt, answers in the requested tag format
+# GATE_ENV_FILE: where -p writes the environment it got (the shell's own export -p, so no system program runs)
 case "$1" in
   --version) echo "2.1.0 (Claude Code)"; exit 0 ;;
   agents) echo "[]"; exit 0 ;;
 esac
 for a in "$@"; do
   if [ "$a" = "-p" ]; then
+    [ -n "$GATE_ENV_FILE" ] && export -p > "$GATE_ENV_FILE"
     cat > /dev/null
     echo "<summary>Alpha settled the session design: httpOnly refresh cookie, 15 minute access token (gate-marker-42).</summary>"
     exit 0

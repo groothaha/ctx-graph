@@ -360,8 +360,9 @@ fn claude_argv(req: &OpenReq, spec: &Map<String, Value>, skip: bool) -> Vec<Stri
     }
 }
 
-/// Environment for the program in a tab (TerminalManager.environment in the Mac app): nothing from a
-/// Claude session the app itself may run in, the model profile's variables, terminal identity, a full PATH.
+/// Environment for the program in a tab (TerminalManager.environment in the Mac app): the user's (in an AppImage,
+/// without the image's launcher variables — procs::host_env), nothing from a Claude session the app itself may run in,
+/// the model profile's variables, terminal identity, a full PATH.
 fn tab_env(id: &str, extra: &Map<String, Value>) -> Vec<(String, String)> {
     let up = |k: &str| if cfg!(windows) { k.to_uppercase() } else { k.to_string() };
     let keep = |k: &str| {
@@ -374,7 +375,11 @@ fn tab_env(id: &str, extra: &Map<String, Value>) -> Vec<(String, String)> {
             && !k.starts_with("XPC_")
             && k != "PATH"
     };
-    let mut env: Vec<(String, String)> = std::env::vars().filter(|(k, _)| keep(k)).collect();
+    let mut env: Vec<(String, String)> = procs::host_env()
+        .into_iter()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .filter(|(k, _)| keep(k))
+        .collect();
     let mut set = |k: &str, v: String| {
         env.retain(|(x, _)| up(x) != up(k));
         env.push((k.to_string(), v));
@@ -388,7 +393,7 @@ fn tab_env(id: &str, extra: &Map<String, Value>) -> Vec<(String, String)> {
     set("TERM", "xterm-256color".into());
     set("COLORTERM", "truecolor".into());
     set("TERM_PROGRAM", "CtxGraph".into());
-    let path = procs::extended_path(std::env::var_os("PATH"));
+    let path = procs::extended_path(procs::host_var("PATH"));
     set("PATH", path.to_string_lossy().into_owned());
     #[cfg(unix)]
     {
