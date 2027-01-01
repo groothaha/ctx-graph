@@ -1,6 +1,6 @@
 [package]
 name = "ctxgraph-app"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.94"   # tauri-plugin-dialog
 description = "CtxGraph for macOS, Linux and Windows (Tauri) — graph view and terminal tabs, step 3"
