@@ -31,6 +31,15 @@ It has built-in terminals, so you can open any conversation next to the graph an
 
 Conversations that don't send anywhere are never summarized. There is no server: the app and the hooks share one SQLite file.
 
+## How is this different from…
+
+| | What it does | CtxGraph instead |
+|---|---|---|
+| [claude-mem](https://github.com/thedotmack/claude-mem) and other memory plugins | Record every session and bring relevant memories into later ones, automatically | Connects conversations that are running now, only along the arrows you draw. Each receiver gets only what changed since it last heard, and each line shows whether it is up to date. Memory of the past and wiring in the present work fine together. |
+| Claude Code [agent teams](https://code.claude.com/docs/en/agent-teams) (experimental) | A lead session starts teammates for one task; they share a task list and message each other | Links the conversations you already have — started whenever, in any folder — and keeps them linked for as long as you like. |
+| [GraphCode](https://github.com/scgopi/GraphCode) | Runs agent sessions as a graph of loops; an edge hands work off, sends a message or starts a session, across several agent CLIs | Doesn't orchestrate: the arrows carry context, not tasks. Claude Code only, for now. |
+| Session managers — the Claude Code desktop app, [Conductor](https://www.conductor.build), [Nimbalyst](https://nimbalyst.com), [Claude Squad](https://github.com/smtg-ai/claude-squad) | Run many sessions side by side, often one git worktree each | Is about what those sessions know about each other. It has terminals too, but the point is the arrows. |
+
 ## Install
 
 ### Mac

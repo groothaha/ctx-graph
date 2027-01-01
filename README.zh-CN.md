@@ -33,6 +33,15 @@
 
 不向任何地方发送的对话不会被摘要。也没有服务器：应用和钩子共用一个 SQLite 文件。
 
+## 和其他工具有什么不同
+
+| | 做什么 | CtxGraph 则是 |
+|---|---|---|
+| [claude-mem](https://github.com/thedotmack/claude-mem) 等记忆插件 | 记录每一次会话，并自动把相关记忆带进之后的会话 | 只沿着你画的箭头，连接正在进行的对话。接收方只收到上次之后变化的部分，每条线都能看出它是否已是最新。记住过去和连接现在，可以一起用。 |
+| Claude Code 的 [agent teams](https://code.claude.com/docs/en/agent-teams)（实验功能） | 一个主会话为某项任务启动队友，队友共用任务列表并互相发消息 | 连接你已有的对话——不管何时开始、在哪个文件夹——并按你的需要一直连着。 |
+| [GraphCode](https://github.com/scgopi/GraphCode) | 把智能体会话作为循环图来运行；边在多个智能体 CLI 之间交接工作、发送消息或启动会话 | 不做编排：箭头传递的是上下文，不是任务。目前只支持 Claude Code。 |
+| 会话管理工具——Claude Code 桌面应用、[Conductor](https://www.conductor.build)、[Nimbalyst](https://nimbalyst.com)、[Claude Squad](https://github.com/smtg-ai/claude-squad) | 并排运行多个会话，通常每个会话一个 git worktree | 关心的是这些会话彼此知道什么。它也有终端，但重点是箭头。 |
+
 ## 安装
 
 ### Mac

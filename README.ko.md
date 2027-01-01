@@ -31,6 +31,15 @@ A 에서 B 로 화살표를 그으면, B 에서 보내는 메시지마다 A 의 
 
 어디로도 보내지 않는 대화는 요약하지 않아요. 서버도 없어요: 앱과 훅이 SQLite 파일 하나를 같이 써요.
 
+## 다른 도구와 뭐가 다른가요
+
+| | 하는 일 | CtxGraph 는 |
+|---|---|---|
+| [claude-mem](https://github.com/thedotmack/claude-mem) 같은 기억 플러그인 | 모든 세션을 기록해 두고, 나중 세션에 관련된 기억을 알아서 넣어 줘요 | 지금 돌고 있는 대화끼리, 내가 그은 화살표를 따라서만 이어요. 받는 쪽은 마지막으로 받은 뒤 바뀐 것만 받고, 선마다 최신인지가 보여요. 지난 일을 기억하는 것과 지금 대화를 잇는 건 같이 써도 잘 맞아요. |
+| Claude Code [에이전트 팀](https://code.claude.com/docs/en/agent-teams) (실험 기능) | 리드 세션이 한 작업을 위해 팀원을 띄우고, 팀원끼리 작업 목록을 같이 쓰며 메시지를 주고받아요 | 이미 있는 대화를 — 언제 시작했든, 어느 폴더든 — 이어 주고, 원하는 만큼 계속 이어 둬요. |
+| [GraphCode](https://github.com/scgopi/GraphCode) | 에이전트 세션을 루프 그래프로 돌려요. 선이 여러 에이전트 CLI 사이에서 일을 넘기거나, 메시지를 보내거나, 세션을 띄워요 | 지휘하지 않아요: 화살표로 가는 건 일이 아니라 맥락이에요. 지금은 Claude Code 전용이에요. |
+| 세션 관리 도구 — Claude Code 데스크톱 앱, [Conductor](https://www.conductor.build), [Nimbalyst](https://nimbalyst.com), [Claude Squad](https://github.com/smtg-ai/claude-squad) | 세션 여러 개를 나란히 돌려요. 세션마다 git worktree 를 따로 주는 경우가 많아요 | 그 세션들이 서로에 대해 뭘 아는지를 다뤄요. 터미널도 있지만, 핵심은 화살표예요. |
+
 ## 설치
 
 ### 맥
