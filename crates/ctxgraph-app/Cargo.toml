@@ -23,6 +23,7 @@ regex = "1"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2.14"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # CTXGRAPH_OFFSCREEN screen checks only (both already come with Tauri)

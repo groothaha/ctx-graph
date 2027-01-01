@@ -643,9 +643,12 @@ function agentStackHTML(n, at) {
 export const stateText = s => (s === "running" ? t("실행 중") : s === "stopped" ? t("멈춤") : t("끝남"));
 
 /** text, or { text, act, label, disabled } for a notice with a button (handled by setup.act) */
+/** a notice is text, or {text, act, label, disabled} with a button, or {text, acts: [{act, label, primary, disabled}]};
+ *  info: true marks news rather than a problem */
 export function setNotices(list) {
+  const btn = b => `<button type="button" class="btn${b.primary ? " primary" : ""}" data-act="${esc(b.act)}"${b.disabled ? " disabled" : ""}>${esc(b.label)}</button>`;
   setHTML(el.notices, list.map(m => typeof m === "string" ? `<div class="notice">${esc(m)}</div>`
-    : `<div class="notice"><span class="txt">${esc(m.text)}</span><button type="button" class="btn" data-act="${esc(m.act)}"${m.disabled ? " disabled" : ""}>${esc(m.label)}</button></div>`).join(""));
+    : `<div class="notice${m.info ? " info" : ""}"><span class="txt">${esc(m.text)}</span>${(m.acts ?? (m.act ? [m] : [])).map(btn).join("")}</div>`).join(""));
 }
 
 function setHTML(node, html) {

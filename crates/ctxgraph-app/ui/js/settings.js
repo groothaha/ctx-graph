@@ -5,8 +5,9 @@ import { t, LANG } from "./i18n.js";
 import { esc, shortPath } from "./fmt.js";
 import { icon } from "./icons.js";
 import { S, node, placeTitle } from "./store.js";
-import { hooksTabHTML, act as setupAct, refreshSetup, loadUsage, setSetting, onSetupChange } from "./setup.js";
+import { hooksTabHTML, updatesTabHTML, act as setupAct, refreshSetup, loadUsage, setSetting, onSetupChange } from "./setup.js";
 import { run, confirmBox } from "./edits.js";
+import { upd } from "./update.js";
 
 const isMac = navigator.userAgent.includes("Mac");
 export const BUILTIN = new Set(["claude", "claude-opus", "claude-sonnet", "claude-haiku"]);
@@ -70,7 +71,7 @@ export async function openSettings(tab) {
 let lastSig = "";
 export function settingsChanged() {
   if (!dialog?.open) return;
-  const sig = JSON.stringify([S.snap?.models, S.snap?.places, S.snap?.node_places, S.settings]);
+  const sig = JSON.stringify([S.snap?.models, S.snap?.places, S.snap?.node_places, S.settings, upd]);
   if (sig !== lastSig) { lastSig = sig; render(); }
 }
 
@@ -266,6 +267,7 @@ async function removePlace(id) {
 const TABS = () => [
   ["hooks", "graph", "Claude Code"], ["models", "cpu", t("모델")], ["keys", "key", t("API 키")],
   ["terminal", "terminal", t("터미널")], ...(placesShown() ? [["places", "folder", t("폴더")]] : []),
+  ["updates", "reload", t("업데이트")],
 ];
 
 function render() {
@@ -275,7 +277,7 @@ function render() {
   // and keys typed but not saved yet (key fields always draw empty)
   const typed = [...dialog.querySelectorAll("input[data-key]")].filter(i => i.value).map(i => [i.dataset.key, i.value]);
   const body = P.tab === "models" ? modelsHTML() : P.tab === "keys" ? keysHTML() : P.tab === "terminal" ? terminalHTML()
-    : P.tab === "places" ? placesHTML() : hooksTabHTML();
+    : P.tab === "places" ? placesHTML() : P.tab === "updates" ? updatesTabHTML() : hooksTabHTML();
   dialog.innerHTML = `
     <header class="shead">
       <h2 id="settings-title">${esc(t("설정"))}</h2>

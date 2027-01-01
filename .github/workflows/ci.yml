@@ -408,15 +408,30 @@ jobs:
           cp "crates/ctxgraph/target/release/ctxgraph$EXT" "crates/ctxgraph-app/binaries/ctxgraph-$TRIPLE$EXT"
           if [ "$RUNNER_OS" = Windows ]; then B=nsis; else B=deb,appimage; fi
           cd crates/ctxgraph-app
-          npx --yes @tauri-apps/cli@2.13.1 build --ci --bundles "$B" --config tauri.bundle.conf.json -- --locked
-          mkdir -p "$RUNNER_TEMP/installers"
+          TAURI="npx --yes @tauri-apps/cli@2.13.1"
+          # updates in these builds: a throwaway key made here, and a server on this machine (the update job's) —
+          # releases sign with the project's key and look at GitHub (tauri.conf.json); CI never has that key
+          $TAURI signer generate -w "$RUNNER_TEMP/test.key" -p test --ci > /dev/null
+          printf '{"plugins":{"updater":{"pubkey":"%s","endpoints":["http://127.0.0.1:8765/latest.json"],"dangerousInsecureTransportProtocol":true}}}' \
+            "$(cat "$RUNNER_TEMP/test.key.pub")" > "$RUNNER_TEMP/test-updater.json"
+          export TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/test.key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=test
+          $TAURI build --ci --bundles "$B" --config tauri.bundle.conf.json --config "$RUNNER_TEMP/test-updater.json" -- --locked
+          mkdir -p "$RUNNER_TEMP/installers" "$RUNNER_TEMP/update"
           # only ours: the bundle folders also hold the linuxdeploy tools the AppImage was made with
           find target/release/bundle -type f -name 'CtxGraph_*' \( -name '*-setup.exe' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} "$RUNNER_TEMP/installers/" \;
-          ls -la "$RUNNER_TEMP/installers"
+          # the same app as version 9.9.9, with its update signatures: what the update job offers the installed one
+          $TAURI build --ci --bundles "$B" --config tauri.bundle.conf.json --config "$RUNNER_TEMP/test-updater.json" --config '{"version":"9.9.9"}' -- --locked
+          find target/release/bundle -type f -name 'CtxGraph_9.9.9*' \( -name '*-setup.exe*' -o -name '*.deb*' -o -name '*.AppImage*' \) -exec cp {} "$RUNNER_TEMP/update/" \;
+          ls -la "$RUNNER_TEMP/installers" "$RUNNER_TEMP/update"
       - uses: actions/upload-artifact@v4
         with:
           name: installers-${{ runner.os }}
           path: ${{ runner.temp }}/installers
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-${{ runner.os }}
+          path: ${{ runner.temp }}/update
           retention-days: 7
 
   gate:
@@ -448,38 +463,7 @@ jobs:
           name: installers-${{ runner.os }}
           path: ${{ runner.temp }}/installers
       - name: Install
-        run: |
-          I="$RUNNER_TEMP/installers"
-          ls -la "$I"
-          case "$KIND" in
-            nsis)
-              MSYS_NO_PATHCONV=1 "$(ls "$I"/CtxGraph_*-setup.exe)" /S   # Git Bash would turn /S into a drive path
-              DIR="$(cygpath -u "$LOCALAPPDATA")/CtxGraph"
-              ls -la "$DIR"
-              APP=$(ls "$DIR"/*.exe | grep -v -i -e '/uninstall.exe$' -e '/ctxgraph.exe$' | head -1)
-              CLI="$DIR/ctxgraph.exe" ;;
-            deb)
-              sudo apt-get update
-              DEB=$(ls "$I"/CtxGraph_*.deb)
-              sudo apt-get install -y "$DEB" xvfb
-              PKGNAME=$(dpkg-deb -f "$DEB" Package)
-              dpkg -L "$PKGNAME" | grep /bin/
-              APP=$(dpkg -L "$PKGNAME" | grep '/bin/' | grep -v '/ctxgraph$' | head -1)
-              CLI=$(dpkg -L "$PKGNAME" | grep '/bin/ctxgraph$')
-              ldd "$APP" | grep 'not found' && exit 1
-              echo "PKGNAME=$PKGNAME" >> "$GITHUB_ENV" ;;
-            appimage)
-              # an AppImage brings its libraries except the graphics ones tied to the GPU driver (libEGL, libGL,
-              # libgbm), which every desktop Linux has and a bare runner doesn't
-              sudo apt-get update
-              sudo apt-get install -y xvfb libegl1 libgl1 libgbm1
-              APP=$(ls "$I"/CtxGraph_*.AppImage); chmod +x "$APP"
-              (cd "$RUNNER_TEMP" && "$APP" --appimage-extract usr/bin/ctxgraph > /dev/null)   # to compare with the copy
-              CLI="$RUNNER_TEMP/squashfs-root/usr/bin/ctxgraph"
-              echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV" ;;   # unpacks to a temporary folder, removed on exit
-          esac
-          [ -f "$APP" ] && [ -f "$CLI" ]
-          echo "APP=$APP" >> "$GITHUB_ENV"; echo "CLI=$CLI" >> "$GITHUB_ENV"
+        run: crates/ctxgraph-app/tools/gate/install.sh "$KIND" "$RUNNER_TEMP/installers" >> "$GITHUB_ENV"
       - name: Hooks on, two conversations linked, the summary comes back — all in the app
         timeout-minutes: 8
         run: |
@@ -557,6 +541,76 @@ jobs:
           path = open(os.path.join(D, "path.txt"), encoding="utf-8").read().strip()
           print("PATH for the app and the hook:", path)
           print("gate passed")
+          PY
+
+  update:
+    # step 5c: the installed app (from the gate's installers) finds version 9.9.9 on a server on this machine,
+    # checks its signature, installs it and restarts as 9.9.9 — through the notice's "Update and restart"
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, kind: nsis }
+          - { os: ubuntu-latest, kind: deb }
+          - { os: ubuntu-latest, kind: appimage }
+    name: update (${{ matrix.kind }})
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      KIND: ${{ matrix.kind }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: installers-${{ runner.os }}
+          path: ${{ runner.temp }}/installers
+      - uses: actions/download-artifact@v4
+        with:
+          name: update-${{ runner.os }}
+          path: ${{ runner.temp }}/update
+      - name: Install
+        run: crates/ctxgraph-app/tools/gate/install.sh "$KIND" "$RUNNER_TEMP/installers" >> "$GITHUB_ENV"
+      - name: The app updates itself to 9.9.9 and restarts
+        timeout-minutes: 10
+        run: |
+          U="$RUNNER_TEMP/update"; D="$RUNNER_TEMP/upd"
+          python crates/ctxgraph-app/tools/gate/fixture.py "$D" > /dev/null
+          python - "$U" "$KIND" <<'PY'
+          import glob, json, os, sys
+          U, kind = sys.argv[1:]
+          ext, target = {"nsis": ("-setup.exe", "windows-x86_64-nsis"), "deb": (".deb", "linux-x86_64-deb"),
+                         "appimage": (".AppImage", "linux-x86_64-appimage")}[kind]
+          f = glob.glob(os.path.join(U, "CtxGraph_9.9.9*" + ext))[0]
+          sig = open(f + ".sig", encoding="utf-8").read()
+          json.dump({"version": "9.9.9", "notes": "CI update test", "pub_date": "2027-01-01T00:00:00Z",
+                     "platforms": {target: {"signature": sig, "url": "http://127.0.0.1:8765/" + os.path.basename(f)}}},
+                    open(os.path.join(U, "latest.json"), "w"))
+          print("offering", os.path.basename(f), "as", target)
+          PY
+          python -m http.server 8765 --bind 127.0.0.1 --directory "$U" > "$RUNNER_TEMP/http.log" 2>&1 &
+          if [ "$RUNNER_OS" = Linux ]; then
+            # its own X server, not xvfb-run: the restarted app must still have a display after the first one quits
+            Xvfb :99 -screen 0 1400x900x24 > /dev/null 2>&1 &
+            export DISPLAY=:99 WEBKIT_DISABLE_DMABUF_RENDERER=1
+          fi
+          # both runs get these steps: the first presses "Update and restart" and waits while it installs (the app
+          # restarts); the restarted one finds nothing newer, so it presses nothing and writes the dump
+          export HOME="$D/home" USERPROFILE="$D/home" CLAUDE_CONFIG_DIR="$D/home/.claude" CTXGRAPH_HOME="$D/data" \
+                 CTXGRAPH_LANG=en CTXGRAPH_TEST_DUMP="$D/update.json" \
+                 CTXGRAPH_TEST_ACTIONS='wait:14000;;press:#notices [data-act="update-install"];;wait:1500;;update:wait;;dump'
+          "$APP" &
+          for i in $(seq 1 240); do [ -s "$D/update.json" ] && break; sleep 2; done
+          cat "$RUNNER_TEMP/http.log" || true
+          python - "$D/update.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1], encoding="utf-8"))
+          print("update", d["update"], "notices", d["notices"], "errors", d["errors"])
+          assert d["errors"] == [], d["errors"]
+          assert d["update"]["version"] == "9.9.9", d["update"]   # the restarted app is the new version
           PY
 
   app:

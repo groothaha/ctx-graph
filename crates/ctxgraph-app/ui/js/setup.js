@@ -5,6 +5,7 @@ import { t } from "./i18n.js";
 import { esc, shortPath, num } from "./fmt.js";
 import { icon } from "./icons.js";
 import { S } from "./store.js";
+import { updateAct, updatesHTML } from "./update.js";
 
 let invoke = null, on = {}, lastCheck = 0, rerender = null;
 /** status: setup_status (null until the first answer), error: the backend couldn't run */
@@ -67,7 +68,7 @@ export function act(b) {
   if (a === "hooks-on") setHooks(true);
   else if (a === "hooks-off") setHooks(false);
   else if (a === "recheck") refreshSetup();
-  else return false;
+  else return updateAct(a);
   return true;
 }
 
@@ -208,6 +209,9 @@ export function hooksTabHTML() {
         <p class="sfoot">${esc(t("대화마다 파일을 모을 '작업 폴더'와, 앱 터미널을 운영체제 샌드박스로 감싸는 '셸 명령 막기'. 아직 다듬는 중이라 기본으로 숨겨 둬요. 이미 켜 둔 대화에서는 늘 보여요."))}</p>
       </section>`;
 }
+
+/** the settings window's Updates tab (update.js), drawn with this tab's rows and buttons */
+export const updatesTabHTML = () => updatesHTML(row, button);
 
 /** CTXGRAPH_TEST_DUMP: what setup knows */
 export const setupDump = () => ({ status: setup.status, error: setup.error, settingsOpen: !!document.getElementById("settings")?.open });

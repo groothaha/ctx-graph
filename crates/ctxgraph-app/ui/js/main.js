@@ -6,6 +6,7 @@ import { mountCanvas, render, fitTexts, fit, step, setZoom, spaceChanged, reveal
 import { mountSidebar, renderSidebar, focusSearch, bindRowKeys } from "./sidebar.js";
 import { mountInspector, renderInspector } from "./inspector.js";
 import { mountSetup, hookNotices, act as setupAct, setupDump } from "./setup.js";
+import { mountUpdates, updateNotices, updateDump, upd } from "./update.js";
 import { mountSettings, openSettings, settingsChanged, settingsOpen, prefsView, termSize, setTermSize, reloadPrefsInfo } from "./settings.js";
 import { mountTerms, renderTerms, openNode, openNew, togglePane, spaceChanged as termsSpaceChanged, termsDump, runTestActions,
          moveTabs, mergeSpace, tabsIn, hasTab, applyTermFont, termFontDump, termMarks, testTabMenu } from "./terms.js";
@@ -56,6 +57,7 @@ function draw() {
   if (notice) notices.push(notice);
   notices.push(...S.health);
   if (!info.newer) notices.push(...hookNotices());
+  notices.push(...updateNotices());
   setNotices(notices);
   document.title = `CtxGraph — ${spaceName(S.space)}`;
   renderTerms();
@@ -191,6 +193,7 @@ async function start() {
   });
   mountSetup(invoke, { changed: () => draw(), notice: showNotice });
   mountSettings(invoke, { notice: showNotice, refresh: poll });
+  mountUpdates(invoke, info, { changed: () => draw(), notice: showNotice });
   // buttons in the start guide and in notices
   document.getElementById("graph").addEventListener("click", e => {
     const b = e.target.closest("#empty [data-act], #notices [data-act]");
@@ -297,6 +300,8 @@ async function testStep(cmd, arg) {
   const a = arg.split("|");
   const at = () => ({ x: Number(a[1]), y: Number(a[2]) });
   switch (cmd) {
+    // update:wait — while an update downloads and installs (the app restarts when it's done)
+    case "update": while (arg === "wait" && upd.busy) await new Promise(r => setTimeout(r, 200)); return true;
     case "newspace": { const id = await E.createSpaceNamed(arg); return !!id; }
     case "space": { const id = spaceID(arg); if (id) goSpace(id); return true; }
     case "renamespace": return E.renameSpace(spaceID(a[0]), a[1]);
@@ -415,6 +420,7 @@ function testDump() {
     pane: !document.getElementById("terms").hidden,
     onboarding: document.getElementById("empty").hidden ? null : document.getElementById("empty").innerText,
     setup: setupDump(),
+    update: updateDump(),
     prefs: prefsView(),
     termFont: termFontDump(),
     marks: termMarks(),

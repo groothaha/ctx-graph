@@ -297,13 +297,17 @@ path.moving { animation: march 0.4s linear infinite; }
 #zoom .div { width: 1px; height: 14px; background: var(--separator); }
 
 /* notices (top center) */
-#notices { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; }
+/* the column spans the graph so a notice can be as wide as its max-width, and centers them (left: 50% would leave
+   it half the pane to size into, which squeezes a notice with two buttons) */
+#notices { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+#notices .notice { pointer-events: auto; }
 .notice {
   display: flex; align-items: center; gap: 10px; padding: 7px 14px; max-width: 560px;
   border-radius: 999px; background: var(--material); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
   box-shadow: inset 0 0 0 1px var(--separator); font-size: 12px;
 }
 .notice::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--fail); flex: none; }
+.notice.info::before { background: var(--accent); }   /* news, not a problem (an update) */
 
 /* empty graph */
 #empty { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }

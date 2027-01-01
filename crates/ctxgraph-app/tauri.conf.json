@@ -23,6 +23,13 @@
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDkzNTFEQzk1RjU0RjgzQ0EKUldUS2cwLzFsZHhSa3p5WGVmUlJZWWhwejhyOFcxUm5ucHpTL2pucUVKbks0R3hWa0x1TmsrT3EK",
+      "endpoints": ["https://github.com/groothaha/ctx-graph/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": false,
     "icon": [

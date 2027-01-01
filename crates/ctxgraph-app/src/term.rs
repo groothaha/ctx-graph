@@ -274,9 +274,15 @@ pub fn tabs_save(tabs: Value) -> Out<()> {
 
 // ───────────────────────── what runs in a tab ─────────────────────────
 
-/// `<this app> pty _hold`: the app binary is also the holder (main() hands `pty …` to ctxgraph::pty)
+/// `ctxgraph pty _hold`, run from the data folder's copy of the CLI (the one the hooks run): a holder outlives the
+/// app, and the app's own folder is replaced by an update (the Windows installer also ends the processes it finds
+/// running from there) or is gone (an AppImage that quit). Without a CLI, this binary, which holds tabs just as well
+/// (main() hands `pty …` to ctxgraph::pty).
 fn holder_cmd() -> Vec<OsString> {
-    let exe = std::env::current_exe().map(OsString::from).unwrap_or_else(|_| "ctxgraph-app".into());
+    let exe = crate::setup::hook_cli()
+        .map(OsString::from)
+        .or_else(|| std::env::current_exe().ok().map(OsString::from))
+        .unwrap_or_else(|| "ctxgraph-app".into());
     vec![exe, "pty".into(), "_hold".into()]
 }
 

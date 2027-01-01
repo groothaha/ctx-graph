@@ -10,6 +10,7 @@ mod menu;
 mod prefs;
 mod setup;
 mod term;
+mod update;
 
 use ctxgraph::db::{self, RowExt};
 use ctxgraph::error::Error;
@@ -215,8 +216,12 @@ async fn agent_detail(app: tauri::State<'_, App>, id: String) -> Out<Value> {
 }
 
 #[tauri::command]
-async fn env(app: tauri::State<'_, App>) -> Out<Value> {
-    env_of(&app)
+async fn env(handle: tauri::AppHandle, app: tauri::State<'_, App>) -> Out<Value> {
+    let mut v = env_of(&app)?;
+    // the version updates compare with (tauri.conf.json, which the installer build may set), and whether they can run
+    v["version"] = json!(handle.package_info().version.to_string());
+    v["can_update"] = json!(update::can_update());
+    Ok(v)
 }
 
 fn env_of(app: &App) -> Out<Value> {
@@ -375,7 +380,9 @@ fn main() {
         .on_menu_event(menu::forward)
         .manage(state)
         .manage(term::Terms::default())
+        .manage(update::Pending::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             snapshot,
             sessions,
@@ -410,7 +417,9 @@ fn main() {
             prefs::pick_folders,
             prefs::reveal,
             term::sleep_candidates,
-            prefs::term_font_data
+            prefs::term_font_data,
+            update::update_check,
+            update::update_install
         ])
         .setup(|app| {
             use tauri::Manager;
