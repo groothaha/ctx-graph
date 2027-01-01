@@ -18,7 +18,7 @@ tauri-build = { version = "2.8", features = [] }
 ctxgraph = { path = "../ctxgraph" }
 tauri = { version = "2.13", features = [] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 regex = "1"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }

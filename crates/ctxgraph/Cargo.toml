@@ -15,7 +15,7 @@ minreq = { version = "3.0.0", features = ["https-rustls"] }
 portable-pty = "0.9"
 regex = "1.13.2"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 
 [target."cfg(unix)".dependencies]

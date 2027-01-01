@@ -165,14 +165,12 @@ fn rows_json(con: &Connection, sql: &str, args: &[&str]) -> Res<Vec<serde_json::
     while let Some(r) = q.next()? {
         let mut m = serde_json::Map::new();
         for (i, c) in cols.iter().enumerate() {
-            let v = match r.get_ref(i)? {
-                ValueRef::Null => serde_json::Value::Null,
-                ValueRef::Integer(n) => n.into(),
-                ValueRef::Real(f) => f.into(),
-                ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned().into(),
-                ValueRef::Blob(_) => continue, // none of these tables holds blobs
-            };
-            m.insert(c.clone(), v);
+            let v = r.get_ref(i)?;
+            if !matches!(v, ValueRef::Blob(_)) {
+                // none of these tables holds blobs. Reals go through JSON text to the page and back: serde_json's
+                // float_roundtrip feature makes that exact (timestamps otherwise come back one unit off)
+                m.insert(c.clone(), crate::db::vref_json(v));
+            }
         }
         out.push(serde_json::Value::Object(m));
     }
@@ -323,6 +321,44 @@ mod tests {
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap()
+    }
+
+    #[test]
+    fn undo_puts_back_exactly_what_a_removal_took() {
+        let con = db::memory().unwrap();
+        let s2 = create_space(&con, "Docs", "Space 2").unwrap();
+        for (id, at) in [("a", 1798805134.0015597), ("b", 1798805135.25), ("c", 1798805136.5)] {
+            insert_node(&con, id, &format!("/t/{id}.jsonl"), Some("/w"), MAIN, 10.0, 20.0).unwrap();
+            con.execute("UPDATE nodes SET summary='s', summary_version=3, summary_at=?2, summary_src_at=?2, added_at=?2 WHERE session_id=?1",
+                        params![id, at]).unwrap();
+        }
+        place(&con, "a", &s2, 300.0, 40.0, None).unwrap();
+        link(&con, "a", "b").unwrap();
+        link(&con, "c", "a").unwrap();
+        con.execute("INSERT INTO injections(target, source, version, at, src_at) VALUES('b', 'a', 3, 1798805199.0015597, 1798805134.0015597)", []).unwrap();
+        con.execute("INSERT INTO node_places(session_id, place_id) VALUES('a', 7)", []).unwrap();
+        let all = |con: &Connection| -> Vec<Vec<String>> {
+            UNDO_TABLES.iter().map(|t| { let mut r = rows(con, &format!("SELECT * FROM {t}")); r.sort(); r }).collect()
+        };
+        let before = all(&con);
+        // the whole card: the snapshot travels to the page as JSON text and back, like the app's
+        let snap = snapshot(&con, "node", "a", "", &[]).unwrap();
+        let back: serde_json::Value = serde_json::from_str(&snap.to_string()).unwrap();
+        remove_node(&con, "a").unwrap();
+        assert_ne!(all(&con), before);
+        restore(&con, &back).unwrap();
+        assert_eq!(all(&con), before, "every row as it was, to the last digit");
+        // one arrow; and a link whose other card is gone by then stays out
+        let snap = snapshot(&con, "links", "", "", &[("c".into(), "a".into())]).unwrap();
+        unlink(&con, "c", "a").unwrap();
+        remove_node(&con, "c").unwrap();
+        restore(&con, &snap).unwrap();
+        assert!(rows(&con, "SELECT src FROM links WHERE dst='a'").is_empty());
+        // a snapshot can only name real columns
+        let bad = serde_json::json!({"links": [{"src": "a", "dst": "b", "created_at": 1, "x; DROP TABLE nodes": 1}]});
+        unlink(&con, "a", "b").unwrap();
+        restore(&con, &bad).unwrap();
+        assert_eq!(rows(&con, "SELECT src, dst FROM links"), ["a|b"]);
     }
 
     #[test]
