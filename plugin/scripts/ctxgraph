@@ -1,0 +1,113 @@
+#!/bin/sh
+# CtxGraph's Claude Code plugin runs the ctxgraph CLI through this script: hooks/hooks.json for the hooks, and the
+# /ctx skill for everything else. Runs under sh on macOS and Linux and Git Bash on Windows (Claude Code's default
+# shell for hooks there).
+#
+#   ctxgraph hook | hook-start   a hook (hook-start: SessionStart, which also fetches the CLI when it's missing)
+#   ctxgraph <command> …         any CLI command; fetches the CLI first when it's missing
+#
+# The CLI is the release named in ../cli.lock, kept in CtxGraph's data folder as plugin/<version>/ctxgraph, and
+# run only when its SHA-256 is the lock's. Hooks never wait for a download, and do nothing while the CtxGraph app's
+# own hooks are in Claude Code's settings (the app already handles every message). CTXGRAPH_CLI runs another CLI.
+set -u
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+LOCK="$ROOT/cli.lock"
+
+winpath() { if command -v cygpath > /dev/null 2>&1; then cygpath -u "$1"; else printf '%s\n' "$1"; fi; }
+EXE=
+case "$(uname -s)" in
+  Darwin)
+    TARGET=universal-apple-darwin
+    DATA="$HOME/Library/Application Support/CtxGraph" ;;
+  Linux)
+    TARGET=; [ "$(uname -m)" = x86_64 ] && TARGET=x86_64-unknown-linux-musl
+    DATA="${XDG_DATA_HOME:-$HOME/.local/share}/ctxgraph" ;;
+  MINGW* | MSYS* | CYGWIN*)
+    TARGET=x86_64-pc-windows-msvc
+    EXE=.exe
+    if [ -n "${APPDATA:-}" ]; then DATA="$(winpath "$APPDATA")/CtxGraph"; else DATA="$HOME/AppData/Roaming/CtxGraph"; fi ;;
+  *)
+    TARGET=
+    DATA="$HOME/.local/share/ctxgraph" ;;
+esac
+[ -n "${CTXGRAPH_HOME:-}" ] && DATA=$(winpath "$CTXGRAPH_HOME")
+
+lock() { [ -f "$LOCK" ] && awk -v k="$1" '$1 == k { print $2; exit }' "$LOCK"; }
+VERSION=$(lock version)
+CLI="$DATA/plugin/$VERSION/ctxgraph$EXE"
+
+say() { printf 'CtxGraph plugin: %s\n' "$*" >&2; }
+
+sha256() {
+  if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1" | awk '{ print $1 }'
+  else shasum -a 256 "$1" | awk '{ print $1 }'; fi
+}
+
+# fetch the pinned CLI to $CLI; returns non-zero (and says why) when it can't
+fetch() {
+  [ -n "$VERSION" ] || { say "no CLI release pinned yet (cli.lock)"; return 1; }
+  [ -n "$TARGET" ] || { say "no CLI for $(uname -s) $(uname -m); install the CtxGraph app or build it from source"; return 1; }
+  want=$(lock "$TARGET")
+  url="$(lock url)/ctxgraph-$VERSION-$TARGET$EXE"
+  mkdir -p "$DATA/plugin" || return 1
+  # one download at a time: mkdir either makes the lock or fails; a lock older than 10 minutes is left over
+  if ! mkdir "$DATA/plugin/.fetching" 2> /dev/null; then
+    if [ -n "$(find "$DATA/plugin/.fetching" -maxdepth 0 -mmin +10 2> /dev/null)" ]; then
+      rmdir "$DATA/plugin/.fetching" 2> /dev/null
+      mkdir "$DATA/plugin/.fetching" 2> /dev/null || return 1
+    else
+      say "the CLI is being downloaded; try again in a moment"
+      return 1
+    fi
+  fi
+  tmp="$DATA/plugin/.download-$$"
+  ok=1
+  if command -v curl > /dev/null 2>&1; then curl -fsSL --retry 2 -o "$tmp" "$url" || ok=0
+  else wget -q -O "$tmp" "$url" || ok=0; fi
+  if [ "$ok" = 1 ]; then
+    got=$(sha256 "$tmp")
+    if [ "$got" = "$want" ]; then
+      chmod +x "$tmp" && mkdir -p "$DATA/plugin/$VERSION" && mv -f "$tmp" "$CLI" || ok=0
+    else
+      say "$url has SHA-256 $got, not the pinned $want; not running it"
+      ok=0
+    fi
+  else
+    say "couldn't download $url"
+  fi
+  rm -f "$tmp"
+  if [ "$ok" = 1 ]; then
+    # earlier versions' CLIs (the file keeps the name ctxgraph: the app knows its hooks by `ctxgraph … hook`)
+    for d in "$DATA"/plugin/*/; do [ "$d" = "$DATA/plugin/$VERSION/" ] || rm -rf "$d"; done
+  fi
+  rmdir "$DATA/plugin/.fetching" 2> /dev/null
+  [ "$ok" = 1 ]
+}
+
+# the CtxGraph app's hooks in Claude Code's settings (…/ctxgraph hook, …/ctxgraph.exe hook, …/ctxgraph.py hook)
+app_hooks() {
+  s="$(winpath "${CLAUDE_CONFIG_DIR:-$HOME/.claude}")/settings.json"
+  [ -f "$s" ] && grep -E -q "ctxgraph(\\.py|\\.exe)?[\"'\\\\]* +hook([\"' ]|\$)" "$s"
+}
+
+if [ -n "${CTXGRAPH_CLI:-}" ]; then
+  CLI=$CTXGRAPH_CLI
+fi
+
+case "${1:-}" in
+  hook | hook-start)
+    app_hooks && exit 0
+    if [ ! -x "$CLI" ]; then
+      # no CLI yet: hooks never wait for it; the session start fetches it in the background
+      [ "$1" = hook-start ] && [ -z "${CTXGRAPH_CLI:-}" ] && (fetch < /dev/null > /dev/null 2>&1 &)
+      exit 0
+    fi
+    exec "$CLI" hook ;;
+esac
+
+if [ ! -x "$CLI" ]; then
+  [ -n "${CTXGRAPH_CLI:-}" ] && { say "CTXGRAPH_CLI=$CLI isn't a program"; exit 1; }
+  say "downloading the ctxgraph CLI $VERSION (about 8 MB, once)…"
+  fetch || exit 1
+fi
+exec "$CLI" "$@"

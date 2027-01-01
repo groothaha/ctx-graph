@@ -20,6 +20,12 @@ EN = {
     "Claude Code 에서 /ctx 를 입력하면 지금 대화가 그래프에 들어가요. 다른 대화와 이어 달라고 하면 화살표가 생겨요. 카드를 더블클릭하면 오른쪽 터미널에서 이어서 써요.":
         "Type /ctx in Claude Code to add that conversation to the graph, then ask it to link another one and an arrow appears. Double-click a card to keep working in the terminal on the right.",
     "Mac 앱이 넣은 훅": "installed by the Mac app",
+    "CtxGraph 플러그인": "CtxGraph plugin",
+    "켜져 있어요 · CtxGraph 플러그인": "On · CtxGraph plugin",
+    "CtxGraph 플러그인 (Claude Code)": "CtxGraph plugin (Claude Code)",
+    "플러그인의 /ctx 를 써요": "The plugin's /ctx",
+    "Claude Code 의 CtxGraph 플러그인이 훅과 /ctx 를 맡고 있어요. 이 앱은 같은 데이터를 보여 줘요. 플러그인을 끄면 여기서 켤 수 있어요.":
+        "CtxGraph's Claude Code plugin handles the hooks and /ctx. This app shows the same data. Turn the plugin off to turn the hooks on here.",
     "설정": "Settings",
     "훅이 실행하는 명령": "Hook program",
     "Mac 앱이 넣은 훅이 들어 있어요. 이 앱도 같은 데이터로 그대로 써서 바꾸지 않아요.":

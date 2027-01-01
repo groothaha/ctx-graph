@@ -1,0 +1,16 @@
+{
+  "name": "ctx-graph",
+  "owner": {
+    "name": "groothaha"
+  },
+  "metadata": {
+    "description": "CtxGraph: link Claude Code conversations so each one knows what the linked ones decided."
+  },
+  "plugins": [
+    {
+      "name": "ctxgraph",
+      "source": "./plugin",
+      "description": "Link Claude Code conversations: each message in a conversation carries what changed in the ones linked to it. /ctx to link, list and check."
+    }
+  ]
+}

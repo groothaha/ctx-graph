@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import unittest
 
-from support import A, B, C, Sandbox, two_conversations
+from support import A, B, BIN, C, Sandbox, two_conversations
 
 
 class CliTest(unittest.TestCase):
@@ -47,6 +47,19 @@ class CliTest(unittest.TestCase):
         self.sb.run("link", A, B)
         self.sb.wait_jobs()
         self.assertEqual(self.sb.q("SELECT summary_version FROM nodes WHERE session_id=?", A)[0][0], 1)
+
+    @unittest.skipUnless(BIN, "links 는 Rust 판에만 (플러그인·윈도우·리눅스; 맥 앱은 Rust CLI 로 옮긴 뒤)")
+    def test_links_lists_each_arrow_and_whether_the_receiver_is_current(self):
+        self.assertIn("아직 연결이 없어요", self.sb.run("links").stdout)
+        self.sb.run("summarize", A)
+        self.sb.run("link", A, B)
+        self.sb.wait_jobs()
+        out = self.sb.run("links").stdout
+        self.assertEqual(len(out.strip().splitlines()), 1, out)
+        self.assertIn("(%s) → «" % A[:8], out)
+        self.assertIn("다음 메시지에 들어갈 요약 v1 (아직 안 받음)", out)
+        self.sb.context(B)
+        self.assertIn("최신 (v1)", self.sb.run("links").stdout)
 
     def test_remove_cleans_links_and_injections(self):
         self.sb.run("summarize", A)

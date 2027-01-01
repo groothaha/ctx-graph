@@ -167,9 +167,19 @@ pub fn hooks_status(path: &Path) -> Map<String, Value> {
         }
     }
     out.insert("stale".into(), json!(stale));
+    out.insert("plugin".into(), json!(plugin_enabled(&settings)));
     out.insert("installed".into(), json!(have.iter().all(|h| *h)));
     out.insert("partial".into(), json!(have.iter().any(|h| *h) && !have.iter().all(|h| *h)));
     out
+}
+
+/// CtxGraph's Claude Code plugin (plugin/ in the repository) is on in these settings: it brings its own hooks and
+/// /ctx skill, and its hooks stand aside while the app's are in settings.json, so context flows either way
+fn plugin_enabled(settings: &Map<String, Value>) -> bool {
+    settings
+        .get("enabledPlugins")
+        .and_then(Value::as_object)
+        .is_some_and(|m| m.iter().any(|(k, v)| k.starts_with("ctxgraph@") && v.as_bool() == Some(true)))
 }
 
 /// A hook for another copy of the `ctxgraph` program that is still there (the other-OS app, or this CLI
@@ -239,7 +249,13 @@ pub fn install_hooks(path: &Path, skill: bool) -> String {
     } else {
         msgs.push(tr!("훅은 이미 들어 있어요", "Hooks are already installed"));
     }
-    if skill {
+    let plugin = read_settings(path).map(|s| plugin_enabled(&s)).unwrap_or(false);
+    if skill && plugin {
+        // the plugin's /ctx does the same; two would both show up in Claude Code
+        if skill_state() == "managed" && std::fs::remove_file(skill_path()).is_ok() {
+            msgs.push(tr!("/ctx 는 플러그인 것을 써요 (앱의 /ctx 스킬은 뺐어요)", "/ctx comes from the plugin (removed the app's /ctx skill)"));
+        }
+    } else if skill {
         if skill_state() == "custom" {
             msgs.push(tr!("/ctx 스킬은 직접 만든 것이 있어 그대로 둠", "kept your own /ctx skill"));
         } else {

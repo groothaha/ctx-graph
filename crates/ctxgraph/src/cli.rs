@@ -45,6 +45,7 @@ const USAGE: &str = r#"CtxGraph — Claude Code 대화를 노드로, 선을 '맥
   unlink <a> <b> [--both]      a → b 끊기. --both 면 양쪽 다
                                (a·b: 세션 ID, ID 앞부분, 'current', 또는 제목 검색어)
   status [sid|current]
+  links                        모든 화살표와, 받는 쪽이 보내는 쪽의 최신 요약을 받았는지
   summarize <sid> [--force]
   summarize-job <sid>          (내부용) 쿨다운·잠잠해질 때까지 기다렸다 요약
   models                       모델 프로필 목록 (JSON)
@@ -229,6 +230,10 @@ fn run(argv: Vec<String>) -> Res<i32> {
         "status" => {
             let sid = resolve(&con, args.first().map(String::as_str).unwrap_or("current"), true)?;
             print_status(&con, &sid)?;
+            Ok(0)
+        }
+        "links" => {
+            print_links(&con)?;
             Ok(0)
         }
         "summarize" => {
@@ -603,6 +608,40 @@ fn arrow(con: &Connection, a: &str, b: &str) -> Res<String> {
         _ => tr!("(연결 없음)", "(not linked)"),
     };
     Ok(format!("«{}» {sym} «{}»", title_of(con, a, None)?, title_of(con, b, None)?))
+}
+
+/// Every arrow in the graph and where its receiver stands: the plugin's `/ctx links`, for people without the app
+fn print_links(con: &Connection) -> Res<()> {
+    let rows = db::query(
+        con,
+        "SELECT l.src, l.dst, COALESCE(n.summary_version, 0) AS sv, i.version AS got FROM links l \
+         LEFT JOIN nodes n ON n.session_id = l.src LEFT JOIN injections i ON i.target = l.dst AND i.source = l.src \
+         ORDER BY l.created_at",
+        [],
+    )?;
+    if rows.is_empty() {
+        println!("{}", tr!("아직 연결이 없어요. /ctx link <대화> 로 이어요.", "No links yet. Link conversations with /ctx link <conversation>."));
+        return Ok(());
+    }
+    for r in &rows {
+        let (src, dst) = (r.s("src").unwrap_or_default(), r.s("dst").unwrap_or_default());
+        let sv = r.i("sv");
+        let got = r.get("got").and_then(Value::as_i64);
+        let state = match got {
+            _ if sv == 0 => tr!("요약 준비 중", "summary in progress"),
+            Some(g) if g >= sv => format!("{} (v{sv})", tr!("최신", "up to date")),
+            Some(g) => tr!(format!("다음 메시지에 들어갈 요약 v{sv} (받은 버전 v{g})"), format!("v{sv} goes with the next message (has v{g})")),
+            None => tr!(format!("다음 메시지에 들어갈 요약 v{sv} (아직 안 받음)"), format!("v{sv} goes with the next message (nothing received yet)")),
+        };
+        println!(
+            "«{}» ({}) → «{}» ({})  ·  {state}",
+            title_of(con, &src, None)?,
+            cprefix(&src, 8),
+            title_of(con, &dst, None)?,
+            cprefix(&dst, 8)
+        );
+    }
+    Ok(())
 }
 
 fn print_status(con: &Connection, sid: &str) -> Res<()> {

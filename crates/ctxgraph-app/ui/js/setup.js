@@ -110,7 +110,8 @@ export function onboardingHTML(dropping = false) {
   const ok = hooksOK();
   const second = step(2, {
     done: ok, title: t("맥락 연결 켜기"),
-    detail: ok ? t("켜져 있어요") : t("~/.claude/settings.json 에 훅을 넣어요. 원래 파일은 옆에 백업해요."),
+    detail: ok ? (st?.owner === "plugin" ? t("켜져 있어요 · CtxGraph 플러그인") : t("켜져 있어요"))
+      : t("~/.claude/settings.json 에 훅을 넣어요. 원래 파일은 옆에 백업해요."),
     actions: !ok && claudeOK() ? button("hooks-on", st?.stale ? t("경로 고치기") : t("켜기"), { disabled: busy || !!st?.error, primary: true }) : "",
   });
   const third = step(3, { last: true, title: t("대화 두 개를 끌어 놓고 잇기"),
@@ -143,7 +144,8 @@ export function hookNotices() {
 const row = (label, value, cls = "") =>
   `<div class="srow"><span class="sl">${esc(label)}</span><span class="sv ${cls}"${cls === "path" ? ' translate="no"' : ""}>${value}</span></div>`;
 
-function skillText(s) {
+function skillText(s, plugin) {
+  if (plugin) return t("플러그인의 /ctx 를 써요");
   return s === "managed" ? t("들어 있어요") : s === "custom" ? t("직접 만든 /ctx 스킬이 있어 그대로 둬요")
     : s === "none" ? t("켜면 같이 넣어요") : "—";
 }
@@ -152,13 +154,14 @@ export function hooksTabHTML() {
   const st = hs(), u = setup.usage, busy = setup.busy;
   const state = setup.error ? `<span class="bad">${esc(t("확인할 수 없어요"))}</span>`
     : !st ? esc(t("확인하는 중…"))
-      : st.ok ? esc(t("켜져 있어요")) + (st.owner === "mac" ? ` <span class="muted">· ${esc(t("Mac 앱이 넣은 훅"))}</span>` : "")
+      : st.ok ? esc(t("켜져 있어요")) + (st.owner === "mac" ? ` <span class="muted">· ${esc(t("Mac 앱이 넣은 훅"))}</span>`
+        : st.owner === "plugin" ? ` <span class="muted">· ${esc(t("CtxGraph 플러그인"))}</span>` : "")
         : `<span class="bad">${esc(st.stale ? t("예전 경로를 가리켜요") : st.partial ? t("일부만 들어 있어요") : t("꺼져 있어요"))}</span>`;
   const claude = !st ? "—" : st.claude ? esc(shortPath(st.claude) + (st.claude_version ? ` · ${st.claude_version}` : ""))
     : `<span class="bad">${esc(t("찾지 못함"))}</span>`;
-  const mac = st?.owner === "mac" && st.ok;
+  const mac = st?.owner === "mac" && st.ok, plugin = st?.owner === "plugin";
   // what the installed hooks run: the Mac app's script when they're its hooks, else the CLI next to this app
-  const cli = !st ? "—" : mac && st.mac_script ? esc(shortPath(st.mac_script))
+  const cli = !st ? "—" : plugin ? esc(t("CtxGraph 플러그인 (Claude Code)")) : mac && st.mac_script ? esc(shortPath(st.mac_script))
     : st.cli ? esc(shortPath(st.cli)) : `<span class="bad">${esc(t("찾지 못함"))}</span>`;
   const blocked = busy || !st || !!st?.error || !!setup.error;
   const model = S.snap?.models?.find(m => m.id === (u?.summary_model ?? S.settings.summary_model));
@@ -177,11 +180,12 @@ export function hooksTabHTML() {
           ${row("Claude Code", claude, "path")}
           ${row(t("훅이 실행하는 명령"), cli, "path")}
           ${row(t("설정 파일"), esc(shortPath(st?.settings ?? "")) || "—", "path")}
-          ${row(t("/ctx 명령"), esc(skillText(st?.skill)), "muted")}
+          ${row(t("/ctx 명령"), esc(skillText(st?.skill, plugin)), "muted")}
           ${st?.error ? `<p class="bad">${esc(st.error)}</p>` : ""}
           ${mac ? `<p class="muted">${esc(t("Mac 앱이 넣은 훅이 들어 있어요. 이 앱도 같은 데이터로 그대로 써서 바꾸지 않아요."))}</p>` : ""}
+          ${plugin ? `<p class="muted">${esc(t("Claude Code 의 CtxGraph 플러그인이 훅과 /ctx 를 맡고 있어요. 이 앱은 같은 데이터를 보여 줘요. 플러그인을 끄면 여기서 켤 수 있어요."))}</p>` : ""}
           <div class="sacts">
-            ${mac ? "" : button("hooks-on", st?.ok ? t("다시 넣기") : t("켜기"), { disabled: blocked || !st?.cli, primary: !st?.ok })}
+            ${mac || plugin ? "" : button("hooks-on", st?.ok ? t("다시 넣기") : t("켜기"), { disabled: blocked || !st?.cli, primary: !st?.ok })}
             ${button("hooks-off", t("끄기 (훅 빼기)"), { disabled: blocked || !(st?.installed || st?.partial) })}
             <span class="grow"></span>
             ${button("recheck", t("다시 확인"), { disabled: busy })}

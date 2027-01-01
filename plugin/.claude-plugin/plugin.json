@@ -1,0 +1,23 @@
+{
+  "name": "ctxgraph",
+  "version": "0.0.0",
+  "description": "Link Claude Code conversations: each message in a conversation carries what changed in the ones linked to it. /ctx to link, list and check.",
+  "author": {
+    "name": "groothaha"
+  },
+  "homepage": "https://github.com/groothaha/ctx-graph",
+  "repository": "https://github.com/groothaha/ctx-graph",
+  "license": "MIT",
+  "keywords": [
+    "context",
+    "sessions",
+    "hooks",
+    "graph"
+  ],
+  "network": {
+    "hosts": [
+      "github.com",
+      "release-assets.githubusercontent.com"
+    ]
+  }
+}

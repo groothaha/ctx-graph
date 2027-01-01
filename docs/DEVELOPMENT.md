@@ -15,8 +15,9 @@ Code comments are mostly Korean; this document and the user-facing docs are in E
 | `bin/ctx-skill*.md` | the `/ctx` skill templates |
 | `crates/ctxgraph/` | the same backend in Rust (`ctxgraph` binary): same commands, database and output as `ctxgraph.py`, for macOS, Linux and Windows. The Mac app still runs `ctxgraph.py`; this is step 1 of the cross-platform app |
 | `crates/ctxgraph-app/` | the cross-platform app (Tauri 2). `src/main.rs` reads the graph through the `ctxgraph` crate; `ui/` is plain HTML/CSS/ES modules (no Node): `store.js` (GraphStore + Flow), `route.js` (Traces: pins, right-angle routes, chevrons), `canvas.js` (grid, cards, ghosts, agent stacks, pan/zoom), `sidebar.js`, `inspector.js`, `en.js` (generated). `tools/` exports and checks translations |
+| `plugin/`, `.claude-plugin/marketplace.json` | the Claude Code plugin and the marketplace that lists it (see below) |
 | `tests/` | backend tests (unittest, standard library only) |
-| `tools/` | `demo_graph.py` (made-up demo data), `compose_demo.py` (README GIF) |
+| `tools/` | `demo_graph.py` (made-up demo data), `compose_demo.py` (README GIF), `build_cli.sh` (the standalone CLI), `pin_plugin.py` (pins the plugin to a release) |
 | `packaging/` | Homebrew cask |
 
 ## Architecture
@@ -219,6 +220,17 @@ The step-4 gate (CI job `gate`) runs on those installers: the setup `.exe` on Wi
 Language: `CTXGRAPH_LANG`, else `settings.lang` (what the Mac app chose), else the OS language. The app never sets `CTXGRAPH_LANG` itself, because the backend stores that value in the shared `settings.lang`.
 
 Translations come from the Mac app's table: `python3 crates/ctxgraph-app/tools/export_i18n.py` writes `ui/js/en.js` from `app/Localization/en.py` plus `tools/app_en.py` (strings only this app uses), and `tools/check_i18n.py` fails if a `t("…")` key in `ui/js` has no English. CI runs both.
+
+## The Claude Code plugin (plugin/)
+
+The repository is also a plugin marketplace (`.claude-plugin/marketplace.json`) listing one plugin, `ctxgraph`, at `plugin/`: hooks and `/ctx` without the app.
+
+- `hooks/hooks.json`: the same five events as `install-hooks` (`HOOK_EVENTS` in `crates/ctxgraph/src/install.rs`), each running `sh "${CLAUDE_PLUGIN_ROOT}/scripts/ctxgraph" hook` (`hook-start` for SessionStart). Claude Code runs them with `sh` on macOS and Linux and Git Bash on Windows.
+- `scripts/ctxgraph`: the launcher. It runs the CLI of the release named in `cli.lock`, kept as `plugin/<version>/ctxgraph` in CtxGraph's data folder, downloaded from GitHub and run only when its SHA-256 is the lock's. Hooks never wait: SessionStart starts the download in the background and the other hooks do nothing until it's there; any other command downloads first. While the app's hooks are in `settings.json` (`ctxgraph … hook`), the plugin's hooks do nothing, so a message is never injected twice. `CTXGRAPH_CLI` runs another CLI (for development). It isn't in `bin/`: Claude Code would put that on the Bash tool's PATH, and claude.ai refuses plugins with one.
+- `skills/ctx/SKILL.md`: `/ctx` for every OS (the app's skill in `bin/ctx-skill*.md` is the Mac app's). With the plugin enabled (`enabledPlugins` has `ctxgraph@…`), `hooks-status` reports `plugin: true`, the cross-platform app counts the hooks as on, and `install-hooks` removes the app's own `/ctx` skill instead of adding it.
+- `cli.lock` is written by `tools/pin_plugin.py` after each release (see Releasing); without it the plugin says no CLI is pinned yet.
+
+Try it locally: `claude --plugin-dir plugin` with `CTXGRAPH_CLI=crates/ctxgraph/target/release/ctxgraph`. `tests/test_plugin.py` runs the launcher as Claude Code does against the CLI under test (served from this machine with a test lock), and CI's `cli` job also runs `claude plugin validate` on the marketplace and the plugin.
 
 ## Localization
 

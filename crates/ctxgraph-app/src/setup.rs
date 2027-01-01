@@ -129,7 +129,8 @@ fn mac_script(cmd: &str) -> Option<String> {
 /// `ctxgraph hooks-status` plus what the app needs on top:
 /// - `cli`: the CLI the hooks would run (null = not found, so the hooks can't be turned on)
 /// - `owner`: "mac" when the Mac app's Python hooks are in and its script exists (they serve this app just as
-///   well, so they count as on and are left alone), "this" for ours, null when there are none
+///   well, so they count as on and are left alone), "this" for ours, "plugin" when there are none but CtxGraph's
+///   Claude Code plugin is on (its hooks do the work, and stand aside while any of the app's are in), else null
 /// - `mac_script`: the Mac app's script those hooks run
 /// - `ok`: context flows (all hooks in, pointing at a program that exists)
 fn status() -> Map<String, Value> {
@@ -137,15 +138,17 @@ fn status() -> Map<String, Value> {
     let mut st = install::hooks_status(&path);
     let cli = hook_cli();
     let flag = |k: &str| st.get(k) == Some(&Value::Bool(true));
-    let (installed, partial, stale) = (flag("installed"), flag("partial"), flag("stale"));
+    let (installed, partial, stale, plugin) = (flag("installed"), flag("partial"), flag("stale"), flag("plugin"));
     let mac = hook_commands(&path).iter().find_map(|c| mac_script(c).filter(|p| Path::new(&util::expanduser(p)).is_file()));
     let mac_found = mac.is_some();
     let owner = match (installed || partial, mac_found) {
+        (false, _) if plugin => json!("plugin"),
         (false, _) => Value::Null,
         (true, true) => json!("mac"),
         (true, false) => json!("this"),
     };
-    st.insert("ok".into(), json!(installed && !partial && (mac_found || (!stale && cli.is_some()))));
+    let ours = installed && !partial && (mac_found || (!stale && cli.is_some()));
+    st.insert("ok".into(), json!(ours || (plugin && !installed && !partial)));
     st.insert("mac_script".into(), json!(mac));
     st.insert("owner".into(), owner);
     st.insert("cli".into(), json!(cli.as_deref().map(util::path_str)));

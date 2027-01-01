@@ -111,8 +111,15 @@ jobs:
           EXE=; [ "$RUNNER_OS" = Windows ] && EXE=.exe
           mkdir -p "$RUNNER_TEMP/bin" && cp "$F" "$RUNNER_TEMP/bin/ctxgraph$EXE"
           echo "CTXGRAPH_BIN=$RUNNER_TEMP/bin/ctxgraph$EXE" >> "$GITHUB_ENV"
-      - name: Tests (the backend suite, against this binary)
+      - name: Tests (the backend suite, against this binary; test_plugin runs it through the plugin's launcher)
         run: cd tests && python -m unittest discover -s . -t . -v
+      - name: The plugin and its marketplace pass Claude Code's own checks
+        if: runner.os == 'Linux'
+        run: |
+          npm install -g @anthropic-ai/claude-code > /dev/null 2>&1
+          claude --version
+          claude plugin validate .
+          claude plugin validate plugin
       - uses: actions/upload-artifact@v4
         with:
           name: cli-${{ runner.os }}
