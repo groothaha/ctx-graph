@@ -242,10 +242,12 @@ The backend follows the app: the app passes `CTXGRAPH_LANG`, `ctxgraph.py` store
 4. Once `main` is green, push the tag `v<version>`. The `release` workflow (`.github/workflows/release.yml`) checks the tag matches `tauri.conf.json` and `Info.plist`, then builds:
    - the Mac zip `CtxGraph-<version>.zip`: the Swift app, built with `./build.sh` and the Xcode in `.xcode-version` on macOS 26 (arm64, ad-hoc signed);
    - the Windows setup `.exe` and the Linux `.deb` and AppImage (Linux on Ubuntu 22.04, so glibc 2.35 and later), signed for updates with the project's key from the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`;
-   - `latest.json` (`crates/ctxgraph-app/tools/release_manifest.py`), which stops the release if an installer is missing or was signed with a key other than the public key in `tauri.conf.json`.
+   - `latest.json` (`crates/ctxgraph-app/tools/release_manifest.py`), which stops the release if an installer is missing or was signed with a key other than the public key in `tauri.conf.json`;
+   - the standalone CLIs the Claude Code plugin downloads (`tools/build_cli.sh`): `ctxgraph-<version>-universal-apple-darwin`, `-x86_64-unknown-linux-musl` (static, any glibc) and `-x86_64-pc-windows-msvc.exe` (C runtime built in), with `SHA256SUMS`. CI's `cli` job builds them the same way on every push and runs the backend suite against them.
 
    It makes a **draft** release with those files and the notes. A rerun of the workflow replaces the files of the existing draft.
 5. Check the draft and publish it. Installed Windows and Linux copies see the update only after it's published: they read `releases/latest/download/latest.json`, so every release needs a `latest.json`.
-6. Homebrew: set `version` and `sha256` (the zip's SHA-256, shown on the release page and in the `mac` job's log) in `packaging/homebrew/ctxgraph.rb` and copy the file to the tap repository (`groothaha/homebrew-tap`, `Casks/ctxgraph.rb`).
+6. Pin the plugin: `python3 tools/pin_plugin.py v<version>` downloads the published CLIs, checks each against `SHA256SUMS`, writes `plugin/cli.lock` and sets the plugin's version. Commit that to `main`: the plugin runs only files whose hash is in the repository, and `/plugin update` picks up the new version.
+7. Homebrew: set `version` and `sha256` (the zip's SHA-256, shown on the release page and in the `mac` job's log) in `packaging/homebrew/ctxgraph.rb` and copy the file to the tap repository (`groothaha/homebrew-tap`, `Casks/ctxgraph.rb`).
 
 The Mac app is ad-hoc signed, not notarized; users approve it once under *Privacy & Security* (or build from source). The Windows installer isn't code-signed either (SmartScreen asks once). The update signing key is kept by the maintainer outside the repository: without it, later versions can't be signed so that installed copies accept them, and everyone would have to reinstall by hand once.

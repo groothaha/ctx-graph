@@ -61,6 +61,61 @@ jobs:
           export CTXGRAPH_BIN="$GITHUB_WORKSPACE/crates/ctxgraph/target/release/$EXE"
           cd tests && python -m unittest discover -s . -t . -v
 
+  cli:
+    # the standalone CLI that the Claude Code plugin downloads (tools/build_cli.sh, the same build as release.yml's):
+    # built for each OS, checked to need nothing from the machine, and put through the backend suite like core's
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo --version
+      - name: musl-gcc
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        run: tools/build_cli.sh "$RUNNER_TEMP/cli" 0.0.0
+      - name: It needs nothing from the machine
+        run: |
+          F=$(ls "$RUNNER_TEMP"/cli/ctxgraph-0.0.0-*)
+          case "$RUNNER_OS" in
+            macOS)
+              A=$(lipo -archs "$F"); echo "$A"
+              case " $A " in *" arm64 "*) ;; *) exit 1 ;; esac
+              case " $A " in *" x86_64 "*) ;; *) exit 1 ;; esac
+              # only the system's own libraries (library lines start with a tab; the others name the architecture)
+              ! otool -L "$F" | grep -E '^[[:space:]]' | grep -v -E '^[[:space:]]+/(usr/lib|System/Library)/' ;;
+            Linux)
+              file "$F" | tee /dev/stderr | grep -q 'static'
+              ! ldd "$F" 2>&1 | grep -q '=>' ;;
+            Windows)
+              # crt-static: no import of the Visual C++ runtime
+              ! grep -a -q -i -E 'vcruntime140|api-ms-win-crt-' "$F" ;;
+          esac
+          echo "CTXGRAPH_BIN=$F" >> "$GITHUB_ENV"
+      - name: Tests (the backend suite, against this binary)
+        run: cd tests && python -m unittest discover -s . -t . -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-${{ runner.os }}
+          path: ${{ runner.temp }}/cli
+          retention-days: 7
+
   cross:
     # 모든 OS 판 앱(crates/ctxgraph-app, Tauri): 빌드하고, 데모 그래프를 창 없이 읽어 보고,
     # 터미널 탭이 앱을 다시 켠 뒤에도 같은 화면으로 돌아오는지 본다

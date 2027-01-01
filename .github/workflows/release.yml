@@ -3,7 +3,9 @@ name: release
 # Pushing a tag vX.Y.Z (the version in tauri.conf.json and app/Info.plist) builds the Mac zip (the Swift app) and
 # the Windows and Linux installers, signs the latter for updates with the project's key (repository secrets
 # TAURI_SIGNING_PRIVATE_KEY and _PASSWORD), and makes a DRAFT GitHub release with them and latest.json, the file
-# installed copies check. Nothing is public until someone publishes the draft: docs/DEVELOPMENT.md#releasing.
+# installed copies check, plus the standalone CLIs the Claude Code plugin downloads (with SHA256SUMS; after
+# publishing, tools/pin_plugin.py pins the plugin to them). Nothing is public until someone publishes the draft:
+# docs/DEVELOPMENT.md#releasing.
 on:
   push:
     tags: ["v*.*.*"]
@@ -85,8 +87,35 @@ jobs:
           path: ${{ runner.temp }}/out
           retention-days: 7
 
+  cli:
+    # the standalone CLI for the Claude Code plugin: tools/build_cli.sh, as in CI's cli job (which also tests it)
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo --version
+      - name: musl-gcc
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        run: tools/build_cli.sh "$RUNNER_TEMP/out" "${GITHUB_REF_NAME#v}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-cli-${{ runner.os }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7
+
   draft:
-    needs: [build, mac]
+    needs: [build, mac, cli]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -104,13 +133,21 @@ jobs:
           python3 crates/ctxgraph-app/tools/release_manifest.py --version "$V" --dir out \
             --base-url "$R/download/$GITHUB_REF_NAME/" --notes "$R/tag/$GITHUB_REF_NAME" > latest.json
           cat latest.json
+      - name: SHA256SUMS (stops unless there's a CLI for each plugin target)
+        run: |
+          V=${GITHUB_REF_NAME#v}
+          for T in universal-apple-darwin x86_64-unknown-linux-musl x86_64-pc-windows-msvc.exe; do
+            [ -f "out/ctxgraph-$V-$T" ] || { echo "no out/ctxgraph-$V-$T"; exit 1; }
+          done
+          (cd out && sha256sum ctxgraph-* > SHA256SUMS)
+          cat out/SHA256SUMS
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           V=${GITHUB_REF_NAME#v}
           # the signatures are inside latest.json; people download only the installers
-          FILES=$(ls out/CtxGraph* | grep -v '\.sig$')
+          FILES="$(ls out/CtxGraph* | grep -v '\.sig$') $(ls out/ctxgraph-*) out/SHA256SUMS"
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" $FILES latest.json --clobber
           else
