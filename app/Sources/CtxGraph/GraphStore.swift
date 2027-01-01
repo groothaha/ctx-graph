@@ -824,7 +824,9 @@ final class GraphStore: ObservableObject {
         let settings: String
         let skill: String        // none | managed | custom
         let error: String?
-        var ok: Bool { installed && !stale }
+        let plugin: Bool?        // CtxGraph 의 Claude Code 플러그인이 켜짐 (자기 훅을 가져옴)
+        /// 맥락이 가는 상태: 이 앱의 훅, 또는 훅이 없을 때 플러그인 (Rust 앱의 setup_status 와 같은 규칙)
+        var ok: Bool { (installed && !stale) || (plugin == true && !installed && !partial) }
     }
 
     func refreshHooks() async {

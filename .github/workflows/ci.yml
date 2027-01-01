@@ -423,7 +423,8 @@ jobs:
           print("ok")
           PY
       - name: Context going in shows on the line, over the terminal and in the peek
-        # the demo graph in English: Frontend opens in a tab (a stand-in claude). Hovering Backend API → Frontend peeks at
+        # the demo graph in English, hooks off at first: every line that would carry something shows paused, and the
+        # peek says why. "Turn on" on the notice brings them back. Then Frontend opens in a tab (a stand-in claude). Hovering Backend API → Frontend peeks at
         # what Frontend's next message carries (changes only, v2 → v3). Then Claude Code "sends a message" in Frontend:
         # the real hook delivers v3, the app notices on its next read, runs the wave along that line, says so to a screen
         # reader and shows "v3 arrived" over the terminal for a moment
@@ -447,7 +448,8 @@ jobs:
           RUN=()
           if [ "$RUNNER_OS" = Linux ]; then RUN=(xvfb-run -a); export WEBKIT_DISABLE_DMABUF_RENDERER=1; fi
           I=d0a1b2c3-0000-4000-8000-00000000000
-          A="wait:4000;;open:${I}3;;wait:3000;;hover:${I}1|${I}3;;wait:800;;look:peek;;arrival:60000;;look:arrived;;wait:3500;;look:after;;dump"
+          A="wait:4000;;hover:${I}1|${I}3;;wait:800;;look:paused;;press:#notices [data-act=\"hooks-on\"];;wait:4000;;look:on"
+          A="$A;;open:${I}3;;wait:3000;;hover:${I}1|${I}3;;wait:800;;look:peek;;arrival:60000;;look:arrived;;wait:3500;;look:after;;dump"
           CTXGRAPH_WINDOW_SIZE=1400x860 CTXGRAPH_TEST_DUMP="$D/flow.json" CTXGRAPH_TEST_ACTIONS="$A" "${RUN[@]}" "$APP" &
           APP_PID=$!
           # the tab is open once the stand-in claude has started; the peek is looked at a few seconds later
@@ -464,6 +466,15 @@ jobs:
           L = d["looks"]
           print(json.dumps(L, ensure_ascii=False, indent=1))
           assert d["errors"] == [], d["errors"]
+          p = L["paused"]
+          assert p["stages"]["0001>0003"] == "paused", p["stages"]             # would carry v3: paused, not "waiting"
+          assert "delivered" in p["stages"].values(), p["stages"]               # what already arrived stays as it is
+          assert "Paused: context linking is off" in (p["peek"] or ""), p["peek"]
+          assert any(x.lower().startswith("paused") for x in p["tags"]), p["tags"]   # "paused: hooks off", or "Paused" when short
+          assert any("Turn on" in n for n in p["notices"]), p["notices"]
+          o = L["on"]
+          assert o["stages"]["0001>0003"] == "ready" and "paused" not in o["stages"].values(), o["stages"]
+          assert not any("Turn on" in n for n in o["notices"]), o["notices"]   # the warning is gone (the "installed" note may show)
           peek = L["peek"]["peek"] or ""
           assert "«Backend API»" in peek and "«Frontend»" in peek and "changes only (v2 → v3)" in peek, peek
           bar = L["peek"]["bar"] or ""

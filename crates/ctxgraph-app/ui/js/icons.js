@@ -22,6 +22,7 @@ const P = {
   circleDotted: '<circle cx="8" cy="8" r="5.6" stroke-dasharray="1.4 2"/>',
   circleDashed: '<circle cx="8" cy="8" r="5.6" stroke-dasharray="3 2.2"/>',
   circle: '<circle cx="8" cy="8" r="5.6"/>',
+  pauseCircle: '<circle cx="8" cy="8" r="5.6"/><path d="M6.6 5.9v4.2M9.4 5.9v4.2"/>',
   warnCircle: '<circle cx="8" cy="8" r="6.2" fill="currentColor" stroke="none"/><path d="M8 4.8v3.8M8 10.8v.4" stroke="var(--panel)" stroke-width="1.8"/>',
   warn: '<path d="M8 2.5 14.2 13H1.8z" fill="currentColor" stroke="none"/><path d="M8 6.5v3M8 11.2v.3" stroke="var(--panel)" stroke-width="1.6"/>',
   doc: '<path d="M4 2.5h5l3 3v8H4z"/><path d="M6 8h4M6 10.5h4"/>',

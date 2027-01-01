@@ -345,8 +345,8 @@ function flowSteps(l) {
     if (f.received.srcAt != null) d3 += " · " + t("%@ 까지 내용", time(f.received.srcAt));
     d3 += " · " + t("%@ 받음", time(f.received.at));
   }
-  const n3 = f.stage === "ready" ? f.stageText(at) : null;
-  const s3 = f.done ? "done" : f.stage === "ready" ? "active" : "idle";
+  const n3 = ["ready", "paused"].includes(f.stage) ? f.stageText(at) : null;
+  const s3 = f.done ? "done" : f.stage === "ready" ? "active" : f.stage === "paused" ? "paused" : "idle";
   let lag;
   if (f.done) lag = t("최신 내용까지 전달됐어요");
   else if (!f.received) lag = t("«%@»는 아직 이 맥락을 받지 않았어요", oneLine(tt, 14));
@@ -362,11 +362,11 @@ function flowSteps(l) {
 function step(head, detail, note, state) {
   const [ic, color] = {
     done: ["checkCircle", "var(--flow)"], warn: ["warnCircle", "var(--fail)"],
-    active: ["circleDotted", "var(--flow-text)"], idle: ["circle", "var(--text-2)"],
+    active: ["circleDotted", "var(--flow-text)"], idle: ["circle", "var(--text-2)"], paused: ["pauseCircle", "var(--text-2)"],
   }[state];
   return `<div class="step"><span class="ic" style="color:${color}">${icon(ic)}</span><div>
     <div class="a">${esc(head)}</div><div class="b">${esc(detail)}</div>
-    ${note ? `<div class="n" style="color:${state === "warn" ? "var(--fail)" : "var(--flow-text)"}">${esc(note)}</div>` : ""}</div></div>`;
+    ${note ? `<div class="n" style="color:${state === "warn" ? "var(--fail)" : state === "paused" ? "var(--text-2)" : "var(--flow-text)"}">${esc(note)}</div>` : ""}</div></div>`;
 }
 
 // ── agents ──

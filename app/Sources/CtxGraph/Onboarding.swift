@@ -191,6 +191,7 @@ struct HookBanner: View {
                                         : (h.partial ? String(localized: "훅 일부가 빠져 있어요 — 맥락이 제대로 안 갈 수 있어요")
                                                      : String(localized: "맥락 연결(훅)이 꺼져 있어요 — 화살표가 있어도 맥락이 안 가요"))) {
                 Button(h.stale || h.partial ? "고치기" : "켜기") { Task { await store.setHooks(true) } }
+                    .buttonStyle(.borderedProminent)
                     .disabled(store.hookBusy || h.error != nil)
             }
         }

@@ -33,6 +33,7 @@ Links are drawn like a wiring diagram: a line leaves the sender from a pin on it
 | grey dashes + `conversation active` | the sender is mid-turn; a summary will be scheduled when it ends |
 | red dashes | the last summary failed (the inspector says why) |
 | sparse grey dots | no summary yet |
+| long grey dashes + `paused: hooks off` (`Paused` on a short line) | context linking is off, or its hooks point to an old location, so nothing goes in; the notice at the top turns it on or fixes it. Lines already up to date keep their filled pin |
 
 When context actually goes in, a bright pulse runs along the line once and the receiving pin fills. A linked conversation that isn't in this workspace appears as a faded, dashed card next to its partner, with a faded arrow (peek and click work as usual); click the dashed card to go to its workspace, or right-click → *Also Show Here*.
 

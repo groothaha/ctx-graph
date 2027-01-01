@@ -210,12 +210,16 @@
 "맥락 보내기 →" = "Send Context To →";
 "맥락 연결 (Claude Code 훅)" = "Context link (Claude Code hooks)";
 "맥락 연결 켜기" = "Turn on context linking";
+"맥락 연결(훅)이 꺼져 있어 멈췄어요" = "Paused: context linking is off";
+"맥락 연결(훅)이 꺼져 있어 멈췄어요 — 켜면 v%lld 가 다음 메시지에 들어가요" = "Paused: context linking is off. Turn it on and v%lld goes in with the next message";
 "맥락 연결(훅)이 꺼져 있어요 — 화살표가 있어도 맥락이 안 가요" = "Context linking (hooks) is off — arrows won't carry context";
 "맥락 요약 모델" = "Summary model";
 "맥락 흐름" = "Context flow";
 "맥락이 아래로 흐름" = "Context flows down";
 "머리(받는 쪽): 다른 노드로 끌어 붙이기" = "Head (receiver): drag onto another node";
 "멈춤" = "Stopped";
+"멈춤: 훅 꺼짐" = "paused: hooks off";
+"멈춤: 훅을 고쳐야 해요" = "paused: fix hooks";
 "메시지를 보내면 Claude 에게 '추가 맥락'으로 같이 들어가요 (대화 화면에는 안 보여요). 미리보기는 아무것도 기록하지 않아요." = "When you send a message, this goes to Claude as additional context (not shown in the chat). Previewing records nothing.";
 "메시지를 보낼 때마다 최신 요약이 들어가요 (처음엔 전체, 그 뒤엔 바뀐 부분만)." = "Each message carries the latest summary (in full the first time, then only what changed).";
 "모델" = "Models";
@@ -426,6 +430,7 @@
 "이전 패널" = "Previous Pane";
 "인스펙터 닫기" = "Close inspector";
 "일부만 들어 있어요" = "Partly installed";
+"일시 정지" = "Paused";
 "읽음으로 표시" = "Mark as Read";
 "입력 대기" = "Waiting for input";
 "입력을 기다려요" = "Waiting for your input";
@@ -521,4 +526,5 @@
 "확인하는 중…" = "Checking…";
 "확인할 수 없어요" = "Can't check";
 "훅 일부가 빠져 있어요 — 맥락이 제대로 안 갈 수 있어요" = "Some hooks are missing — context may not flow correctly";
+"훅이 예전 위치를 가리켜 멈췄어요 — 고치면 다시 흘러요" = "Paused: the hooks point to an old location. Fix them and context flows again";
 "훅이 예전 위치의 스크립트를 가리켜요 — 맥락이 안 갈 수 있어요" = "Hooks point to a script at an old location — context may not flow";

@@ -128,13 +128,17 @@ struct Flow {
         case stale          // S 에 새 대화가 있는데 갱신 예약이 없음
         case ready          // 새 요약이 준비됨 — T 에서 다음 메시지를 보낼 때 들어감
         case delivered      // T 가 S 의 최신 내용까지 받음
+        case paused         // 훅이 꺼졌거나 예전 위치를 가리켜 아무것도 못 감 (갈 게 있던 선만)
     }
+    /// 멈춘 까닭
+    enum Pause { case off, stale }
     let stage: Stage
     let version: Int                 // S 요약 버전
     let received: FlowStatus.Received?
     let sourceLast: Double?          // S 의 마지막 대화 시각
     let summaryUpTo: Double?         // 지금 요약이 담은 S 의 마지막 시각
     let eta: Double?                 // 예약된 요약이 시작될 예상 시각
+    var pause: Pause? = nil
 
     /// T 가 아는 S 가 S 의 최신보다 얼마나 뒤처졌는지 (초). nil = 아직 아무것도 안 받음
     var lag: Double? {
@@ -149,6 +153,7 @@ struct Flow {
     /// 화살표 위 배지에 쓰는 짧은 글
     func short(now: Double) -> String {
         if done { return String(localized: "✓ 최신") }
+        if stage == .paused { return stageText(now: now, short: true) }   // 멈춘 동안은 얼마나 뒤처졌는지가 중요하지 않음
         let head: String
         if received == nil { head = String(localized: "아직 안 받음") }
         else if let l = lag { head = String(localized: "\(Fmt.duration(l)) 차") }
@@ -169,6 +174,7 @@ struct Flow {
         case .stale: return "!"
         case .failed: return String(localized: "실패")
         case .noSummary: return "—"
+        case .paused: return String(localized: "일시 정지")
         }
     }
 
@@ -190,6 +196,13 @@ struct Flow {
         case .stale: return short ? String(localized: "갱신 안 됨") : String(localized: "새 대화가 요약에 반영되지 않았어요 — '지금 요약'을 누르세요")
         case .ready: return short ? String(localized: "다음 메시지 때 v\(version)") : String(localized: "v\(version) 준비됨 — 받는 쪽에서 메시지를 보내면 들어가요")
         case .delivered: return String(localized: "최신 내용까지 전달됨")
+        case .paused:
+            if pause == .stale {
+                return short ? String(localized: "멈춤: 훅을 고쳐야 해요") : String(localized: "훅이 예전 위치를 가리켜 멈췄어요 — 고치면 다시 흘러요")
+            }
+            if short { return String(localized: "멈춤: 훅 꺼짐") }
+            return version > 0 ? String(localized: "맥락 연결(훅)이 꺼져 있어 멈췄어요 — 켜면 v\(version) 가 다음 메시지에 들어가요")
+                               : String(localized: "맥락 연결(훅)이 꺼져 있어 멈췄어요")
         }
     }
 
@@ -216,6 +229,7 @@ struct Flow {
         switch stage {
         case .failed: return 4e12
         case .stale: return 3e12
+        case .paused: return 2.5e12
         case .noSummary: return 2e12
         case .ready: return -1
         case .delivered: return -2
@@ -254,8 +268,20 @@ extension GraphStore {
         } else {
             stage = .delivered
         }
+        // 훅이 꺼져 있으면 기다리던 것·오는 중이던 것은 멈춤 (지금 만드는 요약, 실패, 이미 받은 것은 그대로)
+        if let p = hooksPaused, ![.summarizing, .failed, .delivered].contains(stage) {
+            return Flow(stage: .paused, version: s.version, received: r, sourceLast: sourceLast,
+                        summaryUpTo: s.srcAt ?? s.summaryAt, eta: nil, pause: p)
+        }
         return Flow(stage: stage, version: s.version, received: r, sourceLast: sourceLast,
                     summaryUpTo: s.srcAt ?? s.summaryAt, eta: eta)
+    }
+
+    /// 아무것도 못 가는 상태: 훅이 꺼져 있고 (플러그인도 없음) 또는 예전 위치를 가리킴.
+    /// 일부만 빠진 훅은 갈 수도 있어서 선은 그대로 두고 배너만 알린다
+    var hooksPaused: Flow.Pause? {
+        guard let h = hooks, h.error == nil, !h.ok, !h.partial else { return nil }
+        return h.stale ? .stale : .off
     }
 }
 
@@ -297,8 +323,8 @@ struct FlowSteps: View {
             if let sa = r.srcAt { d3 += " · " + String(localized: "\(Fmt.time(sa)) 까지 내용") }
             d3 += " · " + String(localized: "\(Fmt.time(r.at)) 받음")
         }
-        let n3: String? = f.stage == .ready ? f.stageText(now: now) : nil
-        let s3: StepState = f.done ? .done : (f.stage == .ready ? .active : .idle)
+        let n3: String? = [.ready, .paused].contains(f.stage) ? f.stageText(now: now) : nil
+        let s3: StepState = f.done ? .done : (f.stage == .ready ? .active : (f.stage == .paused ? .paused : .idle))
         let title = "«\(Fmt.oneLine(s, 16))» → «\(Fmt.oneLine(t, 16))»"
         return VStack(alignment: .leading, spacing: 7) {
             Text(title)
@@ -335,7 +361,7 @@ struct FlowSteps: View {
         return String(localized: "받은 뒤로 새 내용이 있어요")
     }
 
-    enum StepState { case done, active, warn, idle }
+    enum StepState { case done, active, warn, idle, paused }
 
     private func step(_ title: String, _ detail: String, note: String? = nil, state: StepState) -> some View {
         let icon: String
@@ -345,6 +371,7 @@ struct FlowSteps: View {
         case .warn: icon = "exclamationmark.circle.fill"; tint = Ink.fail
         case .active: icon = "circle.dotted"; tint = Ink.flowText
         case .idle: icon = "circle"; tint = .secondary
+        case .paused: icon = "pause.circle"; tint = .secondary
         }
         return HStack(alignment: .firstTextBaseline, spacing: 7) {
             Image(systemName: icon)
@@ -354,7 +381,7 @@ struct FlowSteps: View {
                 Text(title).font(.system(size: 11, weight: .medium))
                 Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
                 if let note {
-                    Text(note).font(.system(size: 11)).foregroundStyle(state == .warn ? Ink.fail : Ink.flowText)
+                    Text(note).font(.system(size: 11)).foregroundStyle(state == .warn ? Ink.fail : (state == .paused ? Color.secondary : Ink.flowText))
                         .monospacedDigit()
                         .fixedSize(horizontal: false, vertical: true)
                 }

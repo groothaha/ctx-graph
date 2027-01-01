@@ -17,6 +17,7 @@ export const S = {
   arrivals: new Map(),            // link id → {version, at}: context that just went in (FlowStatus.arrivals)
   places: [], nodePlaces: new Map(), settings: {}, health: [],
   selection: null,                // {kind: "node"|"edge"|"agent", id}
+  paused: null,                   // "off" | "stale" while the hooks can't deliver anything (setup.js)
   expandedAgents: new Set(),
   spaceChosen: false,
 };
@@ -354,12 +355,15 @@ export function flow(l) {
     else stage = "stale";
   } else if (!r || r.version < s.version) stage = "ready";
   else stage = "delivered";
-  return new Flow(stage, s.version, r ?? null, sourceLast ?? null, s.srcAt ?? s.summaryAt ?? null, eta);
+  // hooks off: whatever would be waiting or on its way is paused (a summary being made now, a failure and what
+  // already arrived stay as they are)
+  if (S.paused && !["summarizing", "failed", "delivered"].includes(stage)) { stage = "paused"; eta = null; }
+  return new Flow(stage, s.version, r ?? null, sourceLast ?? null, s.srcAt ?? s.summaryAt ?? null, eta, S.paused);
 }
 
 export class Flow {
-  constructor(stage, version, received, sourceLast, summaryUpTo, eta) {
-    Object.assign(this, { stage, version, received, sourceLast, summaryUpTo, eta });
+  constructor(stage, version, received, sourceLast, summaryUpTo, eta, why = null) {
+    Object.assign(this, { stage, version, received, sourceLast, summaryUpTo, eta, why });
   }
   get done() { return this.stage === "delivered"; }
   get lag() {
@@ -372,6 +376,7 @@ export class Flow {
   }
   short(at) {
     if (this.done) return t("✓ 최신");
+    if (this.stage === "paused") return this.stageText(at, true);   // how far behind doesn't matter while nothing moves
     let head;
     if (!this.received) head = t("아직 안 받음");
     else if (this.lag != null) head = t("%@ 차", duration(this.lag));
@@ -389,6 +394,7 @@ export class Flow {
       case "sourceActive": return t("진행 중");
       case "stale": return "!";
       case "failed": return t("실패");
+      case "paused": return t("일시 정지");
       default: return "—";
     }
   }
@@ -405,6 +411,11 @@ export class Flow {
       }
       case "stale": return short ? t("갱신 안 됨") : t("새 대화가 요약에 반영되지 않았어요 — '지금 요약'을 누르세요");
       case "ready": return short ? t("다음 메시지 때 v%lld", this.version) : t("v%lld 준비됨 — 받는 쪽에서 메시지를 보내면 들어가요", this.version);
+      case "paused":
+        if (this.why === "stale") return short ? t("멈춤: 훅을 고쳐야 해요") : t("훅이 예전 위치를 가리켜 멈췄어요 — 고치면 다시 흘러요");
+        if (short) return t("멈춤: 훅 꺼짐");
+        return this.version > 0 ? t("맥락 연결(훅)이 꺼져 있어 멈췄어요 — 켜면 v%lld 가 다음 메시지에 들어가요", this.version)
+          : t("맥락 연결(훅)이 꺼져 있어 멈췄어요");
       default: return t("최신 내용까지 전달됨");
     }
   }
@@ -423,6 +434,7 @@ export class Flow {
     switch (this.stage) {
       case "failed": return 4e12;
       case "stale": return 3e12;
+      case "paused": return 2.5e12;
       case "noSummary": return 2e12;
       case "ready": return -1;
       case "delivered": return -2;
@@ -440,11 +452,11 @@ export function peekInfo(l, at = now()) {
   const v = src.version, got = S.received.get(l.id);
   if (v === 0) return { from, to, state: f.stageText(at), quiet: true, lines: [], foot: t("요약이 생기면 다음 메시지부터 들어가요") };
   if (got?.version !== v) {
-    // one version behind: only the changes go in; otherwise the whole summary
-    const delta = got && got.version === v - 1 && src.delta;
+    // one version behind: only the changes go in; otherwise the whole summary. Paused: what would go in, dimmed
+    const delta = got && got.version === v - 1 && src.delta, paused = f.stage === "paused";
     return {
-      from, to, quiet: false,
-      state: delta ? t("다음 메시지에 들어가요 · 바뀐 부분만 (v%lld → v%lld)", v - 1, v) : t("다음 메시지에 들어가요 · 전체 요약 (v%lld)", v),
+      from, to, quiet: paused, paused,
+      state: paused ? f.stageText(at) : delta ? t("다음 메시지에 들어가요 · 바뀐 부분만 (v%lld → v%lld)", v - 1, v) : t("다음 메시지에 들어가요 · 전체 요약 (v%lld)", v),
       lines: firstLines(delta || src.summary || ""),
       foot: t("요약 v%lld · %@ 대화까지", v, ago(src.srcAt ?? src.summaryAt)),
     };
@@ -477,6 +489,7 @@ export function traceStyle(f) {
     case "scheduled": case "sourceActive": return { color: "var(--pipe)", width: 1.5, dash: "2 4", moving: false };
     case "failed": case "stale": return { color: "var(--fail)", width: 1.5, dash: "3 3", moving: false };
     case "noSummary": return { color: "var(--pipe)", width: 1.5, dash: "1 4", moving: false };
+    case "paused": return { color: "var(--pipe)", width: 1.5, dash: "5 4", moving: false };   // slack, unplugged
     default: return { color: "var(--pipe)", width: 1.5, dash: "", moving: false };
   }
 }

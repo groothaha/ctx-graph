@@ -2039,12 +2039,16 @@ def hooks_status(path: Path) -> dict:
         except (OSError, subprocess.SubprocessError):
             pass
     out = {"settings": str(path), "command": hook_command(), "claude": claude, "claude_version": version,
-           "skill": skill_state(), "installed": False, "partial": False, "stale": False, "error": None}
+           "skill": skill_state(), "installed": False, "partial": False, "stale": False, "plugin": False, "error": None}
     try:
-        hooks = (_read_settings(path).get("hooks") or {})
+        settings = _read_settings(path)
+        hooks = settings.get("hooks") or {}
     except (OSError, ValueError) as e:
         out["error"] = tr("settings.json 을 읽을 수 없어요", "Can't read settings.json") + f": {e}"
         return out
+    # CtxGraph's Claude Code plugin brings its own hooks (they stand aside while ours are in), so context flows either way
+    plugins = settings.get("enabledPlugins")
+    out["plugin"] = isinstance(plugins, dict) and any(k.startswith("ctxgraph@") and v is True for k, v in plugins.items())
     have = []
     for ev, _ in HOOK_EVENTS:
         found = [h for g in hooks.get(ev) or [] if isinstance(g, dict) for h in g.get("hooks") or [] if _our_hook(h)]

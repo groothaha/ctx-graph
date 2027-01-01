@@ -273,6 +273,7 @@ path.moving { animation: march 0.4s linear infinite; }
 #peek .pk-h { display: flex; gap: 5px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 #peek .pk-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #peek .pk-to { flex: none; color: var(--flow); }
+#peek .pk-to.off { color: var(--meta); }
 #peek .pk-state { margin-top: 2px; font-weight: 500; color: var(--flow-text); }
 #peek .pk-state.quiet, #peek .pk-lines.quiet { color: var(--meta); }
 #peek .pk-lines { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--ring); display: flex; flex-direction: column; gap: 3px; }

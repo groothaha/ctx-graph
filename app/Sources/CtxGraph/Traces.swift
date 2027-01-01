@@ -250,6 +250,7 @@ enum Trace {
         case .scheduled?, .sourceActive?: return Style(color: Ink.pipe, width: 1.5, dash: [2, 4], moving: false)
         case .failed?, .stale?: return Style(color: Ink.fail, width: 1.5, dash: [3, 3], moving: false)
         case .noSummary?: return Style(color: Ink.pipe, width: 1.5, dash: [1, 4], moving: false)
+        case .paused?: return Style(color: Ink.pipe, width: 1.5, dash: [5, 4], moving: false)   // 느슨하게, 뽑힌 선
         case .delivered?, nil: return Style(color: Ink.pipe, width: 1.5, dash: [], moving: false)
         }
     }

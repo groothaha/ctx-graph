@@ -43,6 +43,13 @@ class InstallTest(unittest.TestCase):
     def ours(self, data, ev):
         return [h for g in data["hooks"].get(ev, []) for h in g["hooks"] if OURS.search(h["command"])]
 
+    def test_status_says_when_the_plugin_is_on(self):
+        self.assertFalse(self.status()["plugin"])
+        self.settings.write_text(json.dumps({"enabledPlugins": {"ctxgraph@ctx-graph": True, "other@x": True}}))
+        self.assertTrue(self.status()["plugin"])
+        self.settings.write_text(json.dumps({"enabledPlugins": {"ctxgraph@ctx-graph": False}}))
+        self.assertFalse(self.status()["plugin"])
+
     def test_fresh_install(self):
         st = self.status()
         self.assertFalse(st["installed"])

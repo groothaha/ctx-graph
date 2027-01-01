@@ -363,7 +363,9 @@ async function testStep(cmd, arg) {
       return arrivalsSeen.length > n;
     }
     case "look": looks[arg] = { peek: peekText(), bar: barText(), ...motionDump(), arrivals: [...arrivalsSeen],
-                                tags: [...document.querySelectorAll(".tag")].map(c => c.innerText) }; return true;
+                                tags: [...document.querySelectorAll(".tag")].map(c => c.innerText),
+                                stages: Object.fromEntries(S.visibleLinks.map(l => [`${l.src.slice(-4)}>${l.dst.slice(-4)}`, flow(l)?.stage ?? null])),
+                                notices: [...document.querySelectorAll("#notices .notice")].map(n => n.innerText) }; return true;
     case "selectedge": { const l = S.links.find(x => x.src.startsWith(a[0]) && x.dst.startsWith(a[1])); S.selection = l ? { kind: "edge", id: l.id } : null; draw(); return true; }
     case "fill": {   // fill:<selector>|<text> — type into a field (or choose in a list), then leave it
       const i = document.querySelector(a[0]);

@@ -184,6 +184,7 @@ struct PeekInfo {
     let to: String
     let state: String
     let quiet: Bool                  // 새로 갈 게 없음 → 흐린 글
+    var paused = false               // 훅이 꺼져 멈춤: 갈 것을 흐리게 보여 줌
     let lines: [String]
     let foot: String
 
@@ -202,14 +203,15 @@ struct PeekInfo {
             foot = String(localized: "요약이 생기면 다음 메시지부터 들어가요")
         } else if got?.version != v {
             // 다음 메시지에 들어갈 것: 한 버전 차이면 바뀐 부분만, 아니면 전체
+            paused = f.stage == .paused
             if let r = got, r.version == v - 1, let d = src.delta, !d.isEmpty {
-                state = String(localized: "다음 메시지에 들어가요 · 바뀐 부분만 (v\(v - 1) → v\(v))")
+                state = paused ? f.stageText(now: now) : String(localized: "다음 메시지에 들어가요 · 바뀐 부분만 (v\(v - 1) → v\(v))")
                 lines = Self.firstLines(d)
             } else {
-                state = String(localized: "다음 메시지에 들어가요 · 전체 요약 (v\(v))")
+                state = paused ? f.stageText(now: now) : String(localized: "다음 메시지에 들어가요 · 전체 요약 (v\(v))")
                 lines = Self.firstLines(src.summary ?? "")
             }
-            quiet = false
+            quiet = paused
             foot = String(localized: "요약 v\(v) · \(Fmt.ago(src.srcAt ?? src.summaryAt)) 대화까지")
         } else {
             state = f.done ? String(localized: "✓ 최신 내용까지 전달됨 (v\(v))")
@@ -242,7 +244,7 @@ struct PeekCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 5) {
                 Text("«\(info.from)»")
-                Text("→").foregroundStyle(Ink.flow)
+                Text("→").foregroundStyle(info.paused ? Ink.meta : Ink.flow)
                 Text("«\(info.to)»")
             }
             .font(.system(size: 13, weight: .semibold))

@@ -439,7 +439,7 @@ function peekHTML(info) {
   if (!info) return "";
   const q = info.quiet ? " quiet" : "";
   const lines = info.lines.length ? `<ul class="pk-lines${q}">${info.lines.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
-  return `<div class="pk-h"><span class="pk-n">«${esc(info.from)}»</span><span class="pk-to" aria-hidden="true">→</span>` +
+  return `<div class="pk-h"><span class="pk-n">«${esc(info.from)}»</span><span class="pk-to${info.paused ? " off" : ""}" aria-hidden="true">→</span>` +
     `<span class="pk-n">«${esc(info.to)}»</span></div><div class="pk-state${q}">${esc(info.state)}</div>${lines}` +
     `<div class="pk-foot"><span>${esc(info.foot)}</span><span>${esc(t("클릭하면 자세히"))}</span></div>`;
 }

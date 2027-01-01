@@ -57,7 +57,16 @@ export async function loadUsage() {
   try { setup.usage = await invoke("usage"); } catch { setup.usage = null; }
 }
 
+/** nothing can flow: the hooks are off (and no plugin brings its own) or point to an old location. Partly installed
+ *  hooks may still deliver, so those keep the ordinary states and only the notice warns */
+function pausedState() {
+  const st = hs();
+  if (setup.error || !st || st.error || st.ok || st.partial) return null;
+  return st.stale ? "stale" : "off";
+}
+
 function changed() {
+  S.paused = pausedState();
   on.changed?.();
   rerender?.();
 }
@@ -135,7 +144,7 @@ export function hookNotices() {
   const text = st.stale ? t("훅이 예전 위치의 스크립트를 가리켜요 — 맥락이 안 갈 수 있어요")
     : st.partial ? t("훅 일부가 빠져 있어요 — 맥락이 제대로 안 갈 수 있어요")
       : t("맥락 연결(훅)이 꺼져 있어요 — 화살표가 있어도 맥락이 안 가요");
-  return [{ text, act: "hooks-on", label: st.stale || st.partial ? t("고치기") : t("켜기"), disabled: setup.busy || !!st.error }];
+  return [{ text, act: "hooks-on", label: st.stale || st.partial ? t("고치기") : t("켜기"), disabled: setup.busy || !!st.error, primary: true }];
 }
 
 // ── Settings → Claude Code (the tab's body; settings.js draws the window) ──
