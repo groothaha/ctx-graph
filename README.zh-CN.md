@@ -5,7 +5,7 @@
 <p align="center"><b>把 Claude Code 的对话用线连起来的桌面应用</b><br>
 从 A 向 B 画一条箭头，之后你在 B 里发的每条消息都会带上 A 的最新摘要。</p>
 
-<p align="center">macOS 14 及以上 · Windows 和 Linux（测试版）· 免费开源（MIT）· 本地运行，无需服务器<br>
+<p align="center">macOS 14 及以上 · Windows 和 Linux（测试版）· Claude Code 插件 · 免费开源（MIT）· 本地运行，无需服务器<br>
 <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · 简体中文</p>
 
 > 应用界面目前只有英文和韩文（系统语言为韩语时显示韩文，其他情况显示英文），暂无中文界面。
@@ -18,7 +18,7 @@
 - **A ⇄ B** —— 双向共享上下文。
 - 看一眼线就知道 B 是否已经知道 A 刚定下的事：B 端的连接点是实心的表示已是最新，黄色的线表示有新摘要在等待。
 
-它内置终端，可以在图旁边打开任意对话，接着工作。在 Mac 上是原生 SwiftUI 应用；在 Windows 和 Linux 上是一个拥有相同的图、箭头和摘要的新应用（Rust + Tauri）。
+它内置终端，可以在图旁边打开任意对话，接着工作。在 Mac 上是原生 SwiftUI 应用；在 Windows 和 Linux 上是一个拥有相同的图、箭头和摘要的新应用（Rust + Tauri）。如果只需要连接，[Claude Code 插件](#安装)不用应用就能提供连接和 `/ctx`。
 
 ## 工作原理
 
@@ -43,6 +43,18 @@
 | 会话管理工具——Claude Code 桌面应用、[Conductor](https://www.conductor.build)、[Nimbalyst](https://nimbalyst.com)、[Claude Squad](https://github.com/smtg-ai/claude-squad) | 并排运行多个会话，通常每个会话一个 git worktree | 关心的是这些会话彼此知道什么。它也有终端，但重点是箭头。 |
 
 ## 安装
+
+### Claude Code 插件（任何系统，不用应用）
+
+不用桌面应用，只要连接和 `/ctx`。在 Claude Code 里：
+
+```
+/plugin install ctxgraph --marketplace groothaha/ctx-graph
+```
+
+（Claude Code 2.1.275 之前的版本：先 `/plugin marketplace add groothaha/ctx-graph`，再 `/plugin install ctxgraph@ctx-graph`。）
+
+然后在任意对话里：`/ctx link <名称>` 和另一个对话双向共享上下文，`/ctx from <名称>` 拉取它的上下文，`/ctx links` 列出所有连接以及接收方是否已是最新。第一次运行命令时，会从本仓库的 Releases 下载适合你系统的 `ctxgraph` CLI（约 8 MB）；只有它的 SHA-256 与插件里固定的值一致时，插件才会运行它。支持 macOS、Linux（x86_64）和 Windows（x64，需要 Git Bash——Claude Code 在 Windows 上的默认 shell）。想看图时可以之后再装应用：两者使用同一份数据，应用的钩子开着时，插件的钩子不会做任何事。
 
 ### Mac
 
@@ -98,7 +110,7 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 - **预览** —— 接收方对话的检查器里会显示它下一条消息实际会带上的完整文字。
 - **继续工作** —— 双击卡片，在右侧终端里继续这个对话（`claude --resume`）。内置标签页、分屏（⌘D）和竖排标签列表，退出应用后终端仍在运行。
 - **工作区** —— 把图和终端布局分成多套（⌘1…9）。同一个对话可以放在多个工作区里，连线也可以跨工作区。
-- **在 Claude Code 里** —— 输入 `/ctx`（应用会安装这个技能）：`/ctx from <名称>` 拉取另一个对话的上下文，`/ctx to <名称>` 把这个对话的上下文发出去，`/ctx link <名称>` 双向共享。
+- **在 Claude Code 里** —— 输入 `/ctx`（应用或插件会安装这个技能）：`/ctx from <名称>` 拉取另一个对话的上下文，`/ctx to <名称>` 把这个对话的上下文发出去，`/ctx link <名称>` 双向共享，`/ctx links` 列出所有连接。
 
 更多内容见[指南](docs/GUIDE.md)（英文）——箭头状态、终端、工作区、模型和快捷键。
 
@@ -107,7 +119,7 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 - 一切都留在你的电脑上：对话记录从 `~/.claude/projects` 读取，图保存在 CtxGraph 的数据文件夹（Mac `~/Library/Application Support/CtxGraph/`，Windows `%APPDATA%\CtxGraph`，Linux `~/.local/share/ctxgraph`）。没有遥测，也不需要账号。
 - 唯一发出去的是摘要请求，通过你自己的 Claude Code 登录发给 Anthropic——所以**会计入你的 Claude Code 用量**（在 Settings → Claude Code 里可以看到今天和本周跑了多少次摘要）。也可以把摘要模型换成 API 密钥（Anthropic、OpenRouter 或任何兼容 Anthropic 的接口）。
 - 只有带出向箭头的对话才会被摘要，而且只处理新消息。
-- Windows 和 Linux 版会在启动时和每天一次向 GitHub 查询最新版本，可以在 Settings → Updates 里关闭。
+- Windows 和 Linux 版会在启动时和每天一次向 GitHub 查询最新版本，可以在 Settings → Updates 里关闭。插件每个版本从 GitHub 下载一次 CLI，除此之外不会联网查询。
 - 应用内终端里的 Claude Code 会照常询问权限。*Run Claude without permission prompts*（`--dangerously-skip-permissions`）需要你自己在 Settings → Terminal 里打开。
 
 ## 关闭
@@ -118,7 +130,9 @@ Settings → Claude Code → **Turn off (remove hooks)**。只会移除 CtxGraph
 - Windows：`%APPDATA%\CtxGraph\bin\ctxgraph.exe uninstall-hooks`
 - Linux：`~/.local/share/ctxgraph/bin/ctxgraph uninstall-hooks`
 
-要彻底删除，再删掉数据文件夹即可。在 Windows 和 Linux 上，请先关闭再卸载应用：钩子程序放在数据文件夹里，应用删掉后 Claude Code 仍会继续调用它。
+插件：`/plugin disable ctxgraph@ctx-graph`（或 `/plugin uninstall ctxgraph@ctx-graph`）。
+
+要彻底删除，再删掉数据文件夹即可（插件的 CLI 也在里面）。在 Windows 和 Linux 上，请先关闭再卸载应用：钩子程序放在数据文件夹里，应用删掉后 Claude Code 仍会继续调用它。
 
 ## 常见问题
 
@@ -129,6 +143,8 @@ Settings → Claude Code → **Turn off (remove hooks)**。只会移除 CtxGraph
 **会拖慢 Claude Code 吗？** 对不在图里的对话，钩子大约 45 毫秒就结束。摘要在一轮结束后于后台运行。
 
 **支持 Windows / Linux 吗？** 从 0.2.0 起以测试版支持，见[安装](#安装)。
+
+**用插件还是应用？** 插件提供连接和 `/ctx`。应用在此之上加了可以查看和编辑的图、线的状态和预览，以及内置终端。两者使用同一份数据，可以一起用。
 
 ## 文档
 

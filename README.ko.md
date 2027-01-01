@@ -5,7 +5,7 @@
 <p align="center"><b>Claude Code 대화끼리 맥락을 이어 주는 데스크톱 앱</b><br>
 A 에서 B 로 화살표를 그으면, B 에서 보내는 메시지마다 A 의 최신 요약이 같이 들어가요.</p>
 
-<p align="center">macOS 14 이상 · 윈도우·리눅스 (베타) · 무료 오픈소스 (MIT) · 내 컴퓨터에서만 동작, 서버 없음<br>
+<p align="center">macOS 14 이상 · 윈도우·리눅스 (베타) · Claude Code 플러그인 · 무료 오픈소스 (MIT) · 내 컴퓨터에서만 동작, 서버 없음<br>
 <a href="README.md">English</a> · 한국어 · <a href="README.ja.md">日本語</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 ---
@@ -16,7 +16,7 @@ A 에서 B 로 화살표를 그으면, B 에서 보내는 메시지마다 A 의 
 - **A ⇄ B** — 서로 맥락을 나눠요.
 - 선만 봐도 A 에서 방금 정한 걸 B 가 이미 아는지 보여요: B 쪽 핀이 채워져 있으면 최신, 노란 선이면 새 요약이 기다리는 중.
 
-터미널이 들어 있어서, 그래프 옆에서 아무 대화나 열어 이어서 작업할 수 있어요. 맥에선 SwiftUI 네이티브 앱이고, 윈도우·리눅스에선 같은 그래프·화살표·요약을 가진 새 앱(Rust + Tauri)이에요.
+터미널이 들어 있어서, 그래프 옆에서 아무 대화나 열어 이어서 작업할 수 있어요. 맥에선 SwiftUI 네이티브 앱이고, 윈도우·리눅스에선 같은 그래프·화살표·요약을 가진 새 앱(Rust + Tauri)이에요. 연결만 필요하면 [Claude Code 플러그인](#설치)으로 앱 없이 연결과 `/ctx` 를 쓸 수 있어요.
 
 ## 어떻게 동작하나요
 
@@ -41,6 +41,18 @@ A 에서 B 로 화살표를 그으면, B 에서 보내는 메시지마다 A 의 
 | 세션 관리 도구 — Claude Code 데스크톱 앱, [Conductor](https://www.conductor.build), [Nimbalyst](https://nimbalyst.com), [Claude Squad](https://github.com/smtg-ai/claude-squad) | 세션 여러 개를 나란히 돌려요. 세션마다 git worktree 를 따로 주는 경우가 많아요 | 그 세션들이 서로에 대해 뭘 아는지를 다뤄요. 터미널도 있지만, 핵심은 화살표예요. |
 
 ## 설치
+
+### Claude Code 플러그인 (모든 OS, 앱 없이)
+
+데스크톱 앱 없이 연결과 `/ctx` 만. Claude Code 에서:
+
+```
+/plugin install ctxgraph --marketplace groothaha/ctx-graph
+```
+
+(Claude Code 2.1.275 보다 옛 버전: `/plugin marketplace add groothaha/ctx-graph` 다음 `/plugin install ctxgraph@ctx-graph`.)
+
+그다음 아무 대화에서나: `/ctx link <이름>` 다른 대화와 맥락을 서로 나누기, `/ctx from <이름>` 그 대화의 맥락 받아오기, `/ctx links` 모든 연결과 받는 쪽이 최신인지 보기. 처음 명령을 쓸 때 내 시스템용 `ctxgraph` CLI(8MB 쯤)를 이 저장소의 릴리스에서 받아요. 플러그인은 SHA-256 이 플러그인에 고정된 값과 같을 때만 그걸 실행해요. macOS, 리눅스(x86_64), 윈도우(x64, Git Bash 필요 — 윈도우에서 Claude Code 의 기본 셸)에서 돼요. 그래프를 보고 싶으면 나중에 앱을 더해도 돼요: 둘은 같은 데이터를 쓰고, 앱의 훅이 켜져 있는 동안 플러그인 훅은 비켜서요.
 
 ### 맥
 
@@ -96,7 +108,7 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 - **미리보기** — 받는 대화의 인스펙터에서 다음 메시지에 실제로 들어갈 글을 그대로 볼 수 있어요.
 - **이어서 작업** — 카드를 더블클릭하면 오른쪽 터미널에서 그 대화를 이어서 써요 (`claude --resume`). 탭·분할(⌘D)·세로 탭이 있고, 앱을 꺼도 터미널은 계속 돌아요.
 - **작업 공간** — 그래프와 터미널 배치를 여러 벌로 나눠요 (⌘1…9). 같은 대화를 여러 공간에 둘 수 있고, 공간을 넘어서도 이을 수 있어요.
-- **Claude Code 안에서** — `/ctx` (앱이 넣어 주는 스킬): `/ctx from <이름>` 다른 대화의 맥락 받아오기, `/ctx to <이름>` 이 대화 맥락 보내기, `/ctx link <이름>` 서로 나누기.
+- **Claude Code 안에서** — `/ctx` (앱이나 플러그인이 넣어 주는 스킬): `/ctx from <이름>` 다른 대화의 맥락 받아오기, `/ctx to <이름>` 이 대화 맥락 보내기, `/ctx link <이름>` 서로 나누기, `/ctx links` 모든 연결 보기.
 
 더 자세한 건 [안내서](docs/GUIDE.md) (영어) — 화살표 상태, 터미널, 작업 공간, 모델, 단축키.
 
@@ -105,7 +117,7 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 - 모든 게 내 컴퓨터에 남아요: 대화 기록은 `~/.claude/projects` 에서 읽고, 그래프는 CtxGraph 데이터 폴더(맥 `~/Library/Application Support/CtxGraph/`, 윈도우 `%APPDATA%\CtxGraph`, 리눅스 `~/.local/share/ctxgraph`)에 있어요. 원격 수집도, 계정도 없어요.
 - 밖으로 나가는 건 요약 요청뿐이고, 내 Claude Code 로그인으로 Anthropic 에 가요 — 그래서 **Claude Code 사용량에 포함돼요** (설정 → Claude Code 에서 오늘·이번 주 요약 횟수를 볼 수 있어요). 요약 모델을 API 키(Anthropic, OpenRouter, Anthropic 호환 주소)로 바꿀 수도 있어요.
 - 나가는 화살표가 있는 대화만, 새로 붙은 메시지만 요약해요.
-- 윈도우·리눅스 앱은 켤 때와 하루에 한 번 GitHub 에 최신 릴리스를 물어봐요. 설정 → 업데이트에서 끌 수 있어요.
+- 윈도우·리눅스 앱은 켤 때와 하루에 한 번 GitHub 에 최신 릴리스를 물어봐요. 설정 → 업데이트에서 끌 수 있어요. 플러그인은 버전마다 한 번 GitHub 에서 CLI 를 받고, 그 밖엔 묻지 않아요.
 - 앱 터미널의 Claude Code 는 평소처럼 권한을 물어봐요. *권한 확인 없이 실행* (`--dangerously-skip-permissions`) 은 설정 → 터미널에서 직접 켜야 해요.
 - 한국어 화면에선 터미널 글꼴이 D2Coding 이라 한글이 벌어지지 않아요 (설정 → 터미널에서 SF Mono 로 바꿀 수 있어요).
 
@@ -117,7 +129,9 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 - 윈도우: `%APPDATA%\CtxGraph\bin\ctxgraph.exe uninstall-hooks`
 - 리눅스: `~/.local/share/ctxgraph/bin/ctxgraph uninstall-hooks`
 
-전부 지우려면 데이터 폴더도 지우세요. 윈도우·리눅스에선 앱을 지우기 전에 먼저 끄세요: 훅 프로그램이 데이터 폴더에 있어서, 앱을 지워도 Claude Code 가 계속 그걸 불러요.
+플러그인: `/plugin disable ctxgraph@ctx-graph` (또는 `/plugin uninstall ctxgraph@ctx-graph`).
+
+전부 지우려면 데이터 폴더도 지우세요 (플러그인의 CLI 도 거기 있어요). 윈도우·리눅스에선 앱을 지우기 전에 먼저 끄세요: 훅 프로그램이 데이터 폴더에 있어서, 앱을 지워도 Claude Code 가 계속 그걸 불러요.
 
 ## 자주 묻는 것
 
@@ -128,6 +142,8 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 **Claude Code 가 느려지나요?** 그래프에 없는 대화에선 훅이 45ms 쯤 만에 끝나요. 요약은 턴이 끝난 뒤 뒤에서 돌아요.
 
 **윈도우·리눅스는요?** 0.2.0 부터 베타로 돼요 — [설치](#설치)를 보세요.
+
+**플러그인과 앱 중 뭘 쓰나요?** 플러그인은 연결과 `/ctx` 예요. 앱은 보고 고칠 수 있는 그래프, 선 상태와 미리보기, 내장 터미널을 더해요. 같은 데이터를 써서 둘 다 써도 돼요.
 
 ## 문서
 

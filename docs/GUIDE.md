@@ -70,7 +70,7 @@ Settings → Models. Profiles: your Claude subscription (default, Opus, Sonnet, 
 
 ## Inside Claude Code: `/ctx`
 
-Installed with the hooks (if you already have your own `/ctx` skill, it's left alone).
+Installed with the hooks (if you already have your own `/ctx` skill, it's left alone), or by the [Claude Code plugin](../README.md#claude-code-plugin-any-os-no-app), which adds `/ctx links` (every link and whether its receiver is up to date). With the plugin enabled, the app leaves `/ctx` to it.
 
 | You type | It does |
 |---|---|

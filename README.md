@@ -5,7 +5,7 @@
 <p align="center"><b>A desktop app that wires your Claude Code conversations together.</b><br>
 Draw an arrow from A to B, and every message you send in B carries A's latest summary.</p>
 
-<p align="center">macOS 14+ · Windows and Linux (beta) · free & open source (MIT) · runs locally, no server<br>
+<p align="center">macOS 14+ · Windows and Linux (beta) · Claude Code plugin · free & open source (MIT) · runs locally, no server<br>
 English · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <a href="README.zh-CN.md">简体中文</a></p>
 
 ---
@@ -16,7 +16,7 @@ You split work across Claude Code conversations — one for the backend, one for
 - **A ⇄ B** — they share context both ways.
 - Each line shows at a glance whether B already knows what A just decided: a filled pin where it enters B means up to date, a yellow line means a new summary is waiting.
 
-It has built-in terminals, so you can open any conversation next to the graph and keep working. On the Mac it is a native SwiftUI app; on Windows and Linux it is a newer app (Rust + Tauri) with the same graph, arrows and summaries.
+It has built-in terminals, so you can open any conversation next to the graph and keep working. On the Mac it is a native SwiftUI app; on Windows and Linux it is a newer app (Rust + Tauri) with the same graph, arrows and summaries. If you only want the links, the [Claude Code plugin](#claude-code-plugin-any-os-no-app) gives you them and `/ctx` without the app.
 
 ## How it works
 
@@ -41,6 +41,18 @@ Conversations that don't send anywhere are never summarized. There is no server:
 | Session managers — the Claude Code desktop app, [Conductor](https://www.conductor.build), [Nimbalyst](https://nimbalyst.com), [Claude Squad](https://github.com/smtg-ai/claude-squad) | Run many sessions side by side, often one git worktree each | Is about what those sessions know about each other. It has terminals too, but the point is the arrows. |
 
 ## Install
+
+### Claude Code plugin (any OS, no app)
+
+The links and `/ctx`, without the desktop app. In Claude Code:
+
+```
+/plugin install ctxgraph --marketplace groothaha/ctx-graph
+```
+
+(Before Claude Code 2.1.275: `/plugin marketplace add groothaha/ctx-graph`, then `/plugin install ctxgraph@ctx-graph`.)
+
+Then, in any conversation: `/ctx link <name>` shares context with another conversation both ways, `/ctx from <name>` pulls its context in, and `/ctx links` lists every link and whether its receiver is up to date. The first command downloads the `ctxgraph` CLI for your system (about 8 MB) from this repository's releases; the plugin runs it only if its SHA-256 matches the one pinned in the plugin. Works on macOS, Linux (x86_64) and Windows (x64, with Git Bash — Claude Code's default shell there). You can add the app later to see the graph: both use the same data, and while the app's hooks are on, the plugin's stay out of the way.
 
 ### Mac
 
@@ -96,7 +108,7 @@ The empty graph walks you through three steps: it finds `claude`, offers to **tu
 - **Preview** — the inspector of a receiving conversation shows the exact text its next message will carry.
 - **Keep working** — double-click a card to continue that conversation (`claude --resume`) in the terminal on the right. Tabs, splits (⌘D) and a vertical tab list are built in, and terminals keep running when you quit the app.
 - **Workspaces** — keep separate graphs and terminal layouts (⌘1…9). The same conversation can sit in several workspaces, and arrows cross workspaces.
-- **From inside Claude Code** — type `/ctx` (the app installs this skill): `/ctx from <name>` pulls another conversation's context in, `/ctx to <name>` sends this one's out, `/ctx link <name>` shares both ways.
+- **From inside Claude Code** — type `/ctx` (the app or the plugin installs it): `/ctx from <name>` pulls another conversation's context in, `/ctx to <name>` sends this one's out, `/ctx link <name>` shares both ways, `/ctx links` lists every link.
 
 More in the [guide](docs/GUIDE.md) — arrow states, terminals, workspaces, models and keyboard shortcuts.
 
@@ -105,7 +117,7 @@ More in the [guide](docs/GUIDE.md) — arrow states, terminals, workspaces, mode
 - Everything stays on your computer: transcripts are read from `~/.claude/projects`, the graph lives in CtxGraph's data folder (Mac `~/Library/Application Support/CtxGraph/`, Windows `%APPDATA%\CtxGraph`, Linux `~/.local/share/ctxgraph`). No telemetry, no account.
 - The only thing sent anywhere is the summary request, which goes to Anthropic through your own Claude Code login — so it **counts toward your Claude Code usage** (Settings → Claude Code shows how many summaries ran today / this week). You can switch the summary model to an API key (Anthropic, OpenRouter or any Anthropic-compatible endpoint) instead.
 - Only conversations with an outgoing arrow are ever summarized, and only their new messages.
-- The Windows and Linux app asks GitHub for the newest release when it starts and once a day; turn that off in Settings → Updates.
+- The Windows and Linux app asks GitHub for the newest release when it starts and once a day; turn that off in Settings → Updates. The plugin downloads its CLI from GitHub once per version and never checks otherwise.
 - In-app terminals start Claude Code with its normal permission prompts. *Run Claude without permission prompts* (`--dangerously-skip-permissions`) is an opt-in in Settings → Terminal.
 
 ## Turning it off
@@ -116,7 +128,9 @@ Settings → Claude Code → **Turn off (remove hooks)**. Only CtxGraph's hooks 
 - Windows: `%APPDATA%\CtxGraph\bin\ctxgraph.exe uninstall-hooks`
 - Linux: `~/.local/share/ctxgraph/bin/ctxgraph uninstall-hooks`
 
-To remove everything, also delete the data folder. On Windows and Linux, turn it off before you uninstall the app: the hook program lives in the data folder, so Claude Code keeps using it after the app is gone.
+The plugin: `/plugin disable ctxgraph@ctx-graph` (or `/plugin uninstall ctxgraph@ctx-graph`).
+
+To remove everything, also delete the data folder (it also holds the plugin's CLI). On Windows and Linux, turn it off before you uninstall the app: the hook program lives in the data folder, so Claude Code keeps using it after the app is gone.
 
 ## FAQ
 
@@ -127,6 +141,8 @@ To remove everything, also delete the data folder. On Windows and Linux, turn it
 **Does it slow Claude Code down?** For conversations that aren't in the graph the hook exits in about 45 ms. Summaries run in the background after a turn ends.
 
 **Windows / Linux?** Yes, as a beta since 0.2.0 — see [Install](#windows-and-linux-beta).
+
+**Plugin or app?** The plugin is the links and `/ctx`. The app adds the graph you can see and edit, the line states and previews, and built-in terminals. They share the same data, so you can use both.
 
 ## Documentation
 

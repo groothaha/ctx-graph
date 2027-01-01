@@ -5,7 +5,7 @@
 <p align="center"><b>Claude Code の会話どうしを線でつなぐデスクトップアプリ</b><br>
 A から B へ矢印を引くと、B で送るメッセージごとに A の最新の要約が一緒に届きます。</p>
 
-<p align="center">macOS 14 以降 · Windows・Linux（ベータ）· 無料・オープンソース (MIT) · ローカルで動作、サーバー不要<br>
+<p align="center">macOS 14 以降 · Windows・Linux（ベータ）· Claude Code プラグイン · 無料・オープンソース (MIT) · ローカルで動作、サーバー不要<br>
 <a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · 日本語 · <a href="README.zh-CN.md">简体中文</a></p>
 
 > アプリの表示言語は英語と韓国語です（OS の言語設定が韓国語なら韓国語、それ以外は英語）。日本語 UI はまだありません。
@@ -18,7 +18,7 @@ A から B へ矢印を引くと、B で送るメッセージごとに A の最�
 - **A ⇄ B** — 双方向にコンテキストを共有します。
 - 線を見るだけで、A で決めたことを B がもう知っているかがわかります。B 側のピンが塗りつぶされていれば最新、黄色い線なら新しい要約が待機中です。
 
-ターミナルを内蔵しているので、グラフの隣でどの会話でも開いてそのまま作業を続けられます。Mac では SwiftUI のネイティブアプリ、Windows と Linux では同じグラフ・矢印・要約を持つ新しいアプリ（Rust + Tauri）です。
+ターミナルを内蔵しているので、グラフの隣でどの会話でも開いてそのまま作業を続けられます。Mac では SwiftUI のネイティブアプリ、Windows と Linux では同じグラフ・矢印・要約を持つ新しいアプリ（Rust + Tauri）です。つなぐだけでよければ、[Claude Code プラグイン](#インストール)でアプリなしにつながりと `/ctx` を使えます。
 
 ## 仕組み
 
@@ -43,6 +43,18 @@ A から B へ矢印を引くと、B で送るメッセージごとに A の最�
 | セッション管理ツール — Claude Code デスクトップアプリ、[Conductor](https://www.conductor.build)、[Nimbalyst](https://nimbalyst.com)、[Claude Squad](https://github.com/smtg-ai/claude-squad) | 多くのセッションを並べて動かします。セッションごとに git worktree を分けることが多いです | それらのセッションが互いについて何を知っているかを扱います。ターミナルもありますが、要は矢印です。 |
 
 ## インストール
+
+### Claude Code プラグイン（どの OS でも、アプリなし）
+
+デスクトップアプリなしで、つながりと `/ctx` だけ。Claude Code で:
+
+```
+/plugin install ctxgraph --marketplace groothaha/ctx-graph
+```
+
+（Claude Code 2.1.275 より前: `/plugin marketplace add groothaha/ctx-graph` のあと `/plugin install ctxgraph@ctx-graph`。）
+
+あとはどの会話でも、`/ctx link <名前>` でほかの会話と双方向にコンテキストを共有し、`/ctx from <名前>` でその会話のコンテキストを取り込み、`/ctx links` ですべてのつながりと受け取る側が最新かどうかを一覧できます。最初のコマンドで、お使いのシステム用の `ctxgraph` CLI（約 8 MB）をこのリポジトリのリリースからダウンロードします。プラグインは、その SHA-256 がプラグインに固定された値と一致するときだけ実行します。macOS、Linux（x86_64）、Windows（x64、Git Bash が必要 — Windows での Claude Code の標準シェル）で動きます。グラフを見たくなったらあとからアプリを足せます。両者は同じデータを使い、アプリのフックがオンの間はプラグインのフックは何もしません。
 
 ### Mac
 
@@ -98,7 +110,7 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 - **プレビュー** — 受け取る会話のインスペクタに、次のメッセージに実際に入るテキストが表示されます。
 - **作業を続ける** — カードをダブルクリックすると、右側のターミナルでその会話を再開します（`claude --resume`）。タブ、分割（⌘D）、縦型のタブ一覧があり、アプリを終了してもターミナルは動き続けます。
 - **ワークスペース** — グラフとターミナルの配置を複数に分けられます（⌘1…9）。同じ会話を複数のワークスペースに置け、ワークスペースをまたいでつなぐこともできます。
-- **Claude Code の中から** — `/ctx` と入力します（アプリがこのスキルをインストールします）。`/ctx from <名前>` でほかの会話のコンテキストを取り込み、`/ctx to <名前>` でこの会話のコンテキストを送り、`/ctx link <名前>` で双方向に共有します。
+- **Claude Code の中から** — `/ctx` と入力します（アプリかプラグインがこのスキルをインストールします）。`/ctx from <名前>` でほかの会話のコンテキストを取り込み、`/ctx to <名前>` でこの会話のコンテキストを送り、`/ctx link <名前>` で双方向に共有し、`/ctx links` ですべてのつながりを一覧します。
 
 詳しくは[ガイド](docs/GUIDE.md)（英語）へ。矢印の状態、ターミナル、ワークスペース、モデル、キーボードショートカットを説明しています。
 
@@ -107,7 +119,7 @@ git clone https://github.com/groothaha/ctx-graph && cd ctx-graph
 - すべてあなたのコンピューターの中に残ります。会話の記録は `~/.claude/projects` から読み、グラフは CtxGraph のデータフォルダー（Mac `~/Library/Application Support/CtxGraph/`、Windows `%APPDATA%\CtxGraph`、Linux `~/.local/share/ctxgraph`）に保存されます。テレメトリもアカウントもありません。
 - 外部に送られるのは要約のリクエストだけで、あなた自身の Claude Code のログインで Anthropic に送られます。そのため **Claude Code の使用量に含まれます**（Settings → Claude Code で今日・今週の要約回数を確認できます）。要約モデルを API キー（Anthropic、OpenRouter、Anthropic 互換のエンドポイント）に切り替えることもできます。
 - 要約されるのは出ていく矢印がある会話だけで、それも新しいメッセージだけです。
-- Windows・Linux 版は、起動時と 1 日 1 回、GitHub に最新のリリースを問い合わせます。Settings → Updates でオフにできます。
+- Windows・Linux 版は、起動時と 1 日 1 回、GitHub に最新のリリースを問い合わせます。Settings → Updates でオフにできます。プラグインはバージョンごとに一度 GitHub から CLI をダウンロードし、それ以外には問い合わせません。
 - アプリ内ターミナルの Claude Code は、通常どおり権限の確認を求めます。*Run Claude without permission prompts*（`--dangerously-skip-permissions`）は Settings → Terminal で自分でオンにした場合だけ有効です。
 
 ## オフにする
@@ -118,7 +130,9 @@ Settings → Claude Code → **Turn off (remove hooks)**。削除されるのは
 - Windows: `%APPDATA%\CtxGraph\bin\ctxgraph.exe uninstall-hooks`
 - Linux: `~/.local/share/ctxgraph/bin/ctxgraph uninstall-hooks`
 
-すべて消すにはデータフォルダーも削除してください。Windows と Linux では、アプリをアンインストールする前にオフにしてください。フックのプログラムはデータフォルダーにあるので、アプリを消しても Claude Code はそれを呼び続けます。
+プラグイン: `/plugin disable ctxgraph@ctx-graph`（または `/plugin uninstall ctxgraph@ctx-graph`）。
+
+すべて消すにはデータフォルダーも削除してください（プラグインの CLI もそこにあります）。Windows と Linux では、アプリをアンインストールする前にオフにしてください。フックのプログラムはデータフォルダーにあるので、アプリを消しても Claude Code はそれを呼び続けます。
 
 ## よくある質問
 
@@ -129,6 +143,8 @@ Settings → Claude Code → **Turn off (remove hooks)**。削除されるのは
 **Claude Code が遅くなりませんか？** グラフにない会話では、フックは 45 ms ほどで終わります。要約はターンが終わった後にバックグラウンドで実行されます。
 
 **Windows や Linux は？** 0.2.0 からベータ版で対応しています。[インストール](#インストール)を見てください。
+
+**プラグインとアプリ、どちらを使う？** プラグインはつながりと `/ctx` です。アプリは、見て編集できるグラフ、線の状態とプレビュー、内蔵ターミナルを加えます。同じデータを使うので、両方使えます。
 
 ## ドキュメント
 
