@@ -62,8 +62,9 @@ class PluginTest(unittest.TestCase):
 
     def pin(self, sha: str) -> None:
         url = "http://127.0.0.1:%d" % self.srv.server_address[1]
-        (self.plugin / "cli.lock").write_text(
-            "# test\nversion %s\nurl %s\n%s %s\n" % (VERSION, url, TARGET, sha), encoding="utf-8", newline="\n")
+        # bytes, so Windows writes \n too (write_text's newline= needs Python 3.10)
+        (self.plugin / "cli.lock").write_bytes(
+            ("# test\nversion %s\nurl %s\n%s %s\n" % (VERSION, url, TARGET, sha)).encode("utf-8"))
 
     def launch(self, *args: str, input: str = "") -> subprocess.CompletedProcess:
         return subprocess.run([SH, str(self.plugin / "scripts" / "ctxgraph"), *args], input=input, capture_output=True,
