@@ -1,6 +1,6 @@
 cask "ctxgraph" do
-  version "0.1.1"
-  sha256 "003e46e33dfe16391692644abda052bb60ca14a086ac577a44bd477ec74ac6ce"
+  version "0.3.0"
+  sha256 "1a777cbec94aae639071e90190b04ef2fabccd8b52b2ce468ac2b0695b02e529"
 
   url "https://github.com/groothaha/ctx-graph/releases/download/v#{version}/CtxGraph-#{version}.zip"
   name "CtxGraph"
